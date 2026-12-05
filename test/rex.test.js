@@ -160,7 +160,7 @@ function request(call) {
 }
 
 function pane(project, command) {
-    return { block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: realpathSync(project), shell: 'none', command: ['/bin/zsh', '-lic', command] } } };
+    return { block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: realpathSync(project), shell: 'none', command: ['/bin/zsh', '-il'], initial_input: `${command}\n` } } };
 }
 
 function split(direction, before, after) {

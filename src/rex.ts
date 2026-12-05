@@ -81,12 +81,13 @@ function createTab(cli: RexCli, state: RexState, sessionId: string | undefined, 
 }
 
 type SplitDirection = 'horizontal' | 'vertical';
-type Layout = { block: { flavor: string; options: { cwd: string; shell: string; command: string[] } } } | { split: { direction: SplitDirection; before: Layout; after: Layout; ratio: number } };
+type Layout = { block: { flavor: string; options: { cwd: string; shell: string; command: string[]; initial_input: string } } } | { split: { direction: SplitDirection; before: Layout; after: Layout; ratio: number } };
 
 // 保留原有视觉布局：三个命令为左一右二，四个命令为上下两行，行内从左到右。
 function projectLayout(project: string, commands: string[]): Layout {
     const [first, second, third, fourth] = commands.map((command): Layout => ({
-        block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: project, shell: 'none', command: ['/bin/zsh', '-lic', command] } },
+        // 配置命令在交互 shell 中执行；Ctrl+C 中断前台任务后，shell 和 pane 都能继续使用。
+        block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: project, shell: 'none', command: ['/bin/zsh', '-il'], initial_input: `${command}\n` } },
     }));
     const split = (direction: SplitDirection, before: Layout, after: Layout): Layout => ({ split: { direction, before, after, ratio: 0.5 } });
     switch (commands.length) {

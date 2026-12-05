@@ -85,7 +85,7 @@ session = "Projects"
 | `[rex].session`    | 非空 session 名称；省略时为 `Projects`                                             |
 | `[rex].client`     | 可选的 Mac app client ID 或标签；多个 Mac app client 同时连接时必须明确选择        |
 
-只使用一种模式时可省略其他节。原生模式向 Profile 启动的 Shell 发送命令；Rex 向新建的 pane 发送命令。配置中的命令会作为 Shell 代码执行，请只使用可信配置。
+只使用一种模式时可省略其他节。原生模式向 Profile 启动的交互 shell 发送命令；Rex 启动交互式登录 zsh，再将配置命令作为初始输入。在新建的 Rex pane 中，`Ctrl+C` 中断前台命令后可继续使用原 shell；退出 shell 或用 `exec` 替换它后再退出程序，仍会关闭 pane。配置命令会作为 shell 代码执行，请只使用可信配置。
 
 配置不存在、TOML 无效或当前模式参数不合法时会在启动终端应用前报错。`--config` 指定替代配置文件。
 
