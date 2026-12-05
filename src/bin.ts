@@ -7,26 +7,25 @@ import { launchIterm } from './iterm.ts';
 import { packageRoot } from './paths.ts';
 import { launchRex } from './rex.ts';
 
-const help = `用法: alaunch [iterm|rex] [项目目录] [选项]
+const help = `按项目目录打开或复用终端工作空间。
 
-未指定终端时使用配置中的 default，未配置则为 iTerm2；
-目录默认当前目录，软链接统一为真实目录。
-配置默认为 $XDG_CONFIG_HOME/alaunch.toml，
-未设置 XDG_CONFIG_HOME 时使用 ~/.config/alaunch.toml。
-
-示例:
-  alaunch                     默认终端，当前目录
-  alaunch /path/to/project    默认终端，指定目录
-  alaunch rex                 Rex，当前目录
-  alaunch rex /path/to/project
-  alaunch iterm /path/to/project
+用法: alaunch [iterm|rex] [项目目录] [选项]
+模式: iterm（iTerm2 原生分屏）或 rex（Rex 工作空间）。
+省略模式时使用配置中的 default，未配置则为 iTerm2；项目目录默认为当前目录。
 
 选项:
-  --config FILE   使用指定 TOML 配置
-  --help, -h      显示帮助
-  --version       显示版本
+  --config FILE  使用指定 TOML 配置
+  -h, --help     显示帮助
+  -v, --version  显示版本号
 
-需要 Node.js 24 和 macOS；iterm 需要 iTerm2，rex 需要 Rex。`;
+配置: $XDG_CONFIG_HOME/alaunch.toml（XDG_CONFIG_HOME 未设置或为空时使用 ~/.config/alaunch.toml）。
+
+示例:
+  alaunch
+  alaunch rex ~/Code/project
+  alaunch iterm --config ./alaunch.toml
+
+需要 Node.js 24；启动终端仅支持 macOS。`;
 
 function projectDirectory(path: string): string {
     const project = realpathSync(path);
@@ -40,7 +39,7 @@ function parseRequest(args: string[]): (LaunchConfig & { project: string }) | un
         args,
         options: {
             help: { type: 'boolean', short: 'h' },
-            version: { type: 'boolean' },
+            version: { type: 'boolean', short: 'v' },
             config: { type: 'string' },
         },
         allowPositionals: true,

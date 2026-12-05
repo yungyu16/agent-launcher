@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -40,12 +40,24 @@ test('读取 TOML 并提供文件错误上下文', () => {
     }
 });
 
-test('帮助显示 alaunch 可选终端与默认值，版本不需要 GUI', () => {
-    const result = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
-    assert.equal(result.status, 0);
-    assert.match(result.stdout, /alaunch \[iterm\|rex\]/);
-    assert.match(result.stdout, /未配置则为 iTerm2/);
-    assert.equal(spawnSync(process.execPath, [cli, '--version']).status, 0);
+test('帮助和版本的长短选项均不需要配置或 GUI', () => {
+    function output(flag) {
+        const result = spawnSync(process.execPath, [cli, flag], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: 'relative' } });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stderr, '');
+        return result.stdout;
+    }
+
+    const help = output('--help');
+    assert.equal(output('-h'), help);
+    assert.match(help, /alaunch \[iterm\|rex\]/);
+    assert.match(help, /未配置则为 iTerm2/);
+    assert.match(help, /--config FILE/);
+    assert.match(help, /-h, --help/);
+    assert.match(help, /-v, --version/);
+
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    for (const flag of ['-v', '--version']) assert.equal(output(flag), `${version}\n`);
 });
 
 test('npx 不需要构建目录，并优先于 PATH 中的同名命令', () => {
