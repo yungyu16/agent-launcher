@@ -1,23 +1,21 @@
 {
-    "name": "iterm2-launcher",
+    "name": "agent-launcher",
     "version": "0.1.6",
     "private": true,
-    "description": "Project workspaces in iTerm2 with native panes or Herdr",
+    "description": "Project terminal workspaces in iTerm2 or Rex",
     "type": "module",
     "bin": {
-        "iterm2-launch": "dist/src/bin.js"
+        "alaunch": "src/bin.ts"
     },
     "engines": {
         "node": "24.x"
     },
     "scripts": {
         "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
-        "check": "tsc --noEmit",
         "test": "npm run build && node --test test/*.test.js",
         "release": "npm run build && node scripts/package.ts",
         "format": "prettier --write \"{src,scripts,test}/**/*.{ts,js}\" \"*.json\" \".github/workflows/*.yml\"",
-        "format:check": "prettier --check \"{src,scripts,test}/**/*.{ts,js}\" \"*.json\" \".github/workflows/*.yml\"",
-        "test:package": "node scripts/publish.ts verify-package"
+        "format:check": "prettier --check \"{src,scripts,test}/**/*.{ts,js}\" \"*.json\" \".github/workflows/*.yml\""
     },
     "dependencies": {
         "smol-toml": "1.9.1"

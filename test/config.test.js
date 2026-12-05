@@ -1,42 +1,133 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { configPath, loadConfig, validateConfig } from '../dist/src/config.js';
-import { sessionName, shellQuote } from '../dist/src/herdr.js';
 
-test('XDG 路径、默认目录与相对路径拒绝', () => {
-    assert.equal(configPath({}, '/home/example'), '/home/example/.config/iterm2-launcher/config.toml');
-    assert.equal(configPath({ XDG_CONFIG_HOME: '/tmp/custom' }), '/tmp/custom/iterm2-launcher/config.toml');
+const cli = resolve('dist/src/bin.js');
+
+test('XDG 路径使用新项目名，拒绝相对配置目录', () => {
+    assert.equal(configPath({}, '/home/example'), '/home/example/.config/alaunch.toml');
+    assert.equal(configPath({ XDG_CONFIG_HOME: '/tmp/custom' }), '/tmp/custom/alaunch.toml');
     assert.throws(() => configPath({ XDG_CONFIG_HOME: 'relative' }));
 });
-test('命令数量和类型校验，模式配置互不依赖', () => {
-    for (let n = 1; n <= 4; n++) assert.equal(validateConfig({ native: { commands: Array(n).fill('zsh') } }, 'native').commands.length, n);
-    for (const commands of [[], [''], [' '], [1], Array(5).fill('zsh')]) assert.throws(() => validateConfig({ native: { commands } }, 'native'));
-    assert.throws(() => validateConfig({ herdr: { commands: ['zsh'] } }, 'herdr'));
-    assert.equal(validateConfig({ profile: 'A', herdr: { commands: ['pi', 'cdx'] } }, 'herdr', 'B').profile, 'B');
+
+test('iTerm 校验命令数量与类型', () => {
+    for (let n = 1; n <= 4; n++) assert.equal(validateConfig({ iterm: { commands: Array(n).fill('zsh') } }, 'iterm').config.commands.length, n);
+    for (const commands of [[], [''], [' '], [1], Array(5).fill('zsh')]) assert.throws(() => validateConfig({ iterm: { commands } }, 'iterm'));
 });
-test('读取真实 TOML、保留引号，并提供文件错误上下文', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'launcher-test-'));
+
+test('Rex 校验命令、分组和客户端', () => {
+    for (let n = 1; n <= 4; n++) assert.deepEqual(validateConfig({ rex: { commands: Array(n).fill('exec zsh') } }, 'rex').config, { commands: Array(n).fill('exec zsh'), session: 'Projects' });
+    assert.deepEqual(validateConfig({ rex: { commands: ['pi'], session: 'Work', client: 'mac-client' } }, 'rex').config, { commands: ['pi'], session: 'Work', client: 'mac-client' });
+    for (const commands of [[], [''], ['pi\0bad'], ['pi\u001b[31m'], Array(5).fill('sh')]) assert.throws(() => validateConfig({ rex: { commands } }, 'rex'));
+    for (const section of [{ session: '' }, { session: 'bad\nname' }, { client: 12 }, { client: '' }]) assert.throws(() => validateConfig({ rex: { commands: ['pi'], ...section } }, 'rex'));
+    assert.throws(() => validateConfig({ iterm: { commands: ['pi'] } }, 'rex'), /commands/);
+});
+
+test('读取 TOML 并提供文件错误上下文', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'launcher-config-'));
     const path = join(dir, 'config.toml');
     try {
-        writeFileSync(path, `profile = "Default"\n[native]\ncommands = ["echo 'hello'", "zsh"]\n`);
-        assert.equal(loadConfig(path, 'native').commands[0], "echo 'hello'");
+        writeFileSync(path, `[iterm]\ncommands = ["echo 'hello'", "zsh"]\n`);
+        assert.equal(loadConfig(path, 'iterm').config.commands[0], "echo 'hello'");
         writeFileSync(path, 'broken = [');
-        assert.throws(() => loadConfig(path, 'native'), /config.toml/);
+        assert.throws(() => loadConfig(path, 'iterm'), /config.toml/);
     } finally {
         rmSync(dir, { recursive: true });
     }
 });
-test('Herdr 会话标识兼容既有 SHA256 算法，Shell 引号可往返', () => {
-    assert.equal(sessionName('/tmp/example'), 'ait-f33aa9244af53b8803b7c0c7');
-    const value = "echo 'hello'; $(false)\nspace";
-    const result = spawnSync('/bin/sh', ['-c', 'printf %s ' + shellQuote(value)], { encoding: 'utf8' });
-    assert.equal(result.stdout, value);
+
+test('帮助显示 alaunch 可选终端与默认值，版本不需要 GUI', () => {
+    const result = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /alaunch \[iterm\|rex\]/);
+    assert.match(result.stdout, /未配置则为 iTerm2/);
+    assert.equal(spawnSync(process.execPath, [cli, '--version']).status, 0);
 });
-test('帮助和版本不需要配置或 GUI，未知命令失败', () => {
-    for (const arg of ['--help', '--version']) assert.equal(spawnSync(process.execPath, ['dist/src/bin.js', arg]).status, 0);
-    assert.equal(spawnSync(process.execPath, ['dist/src/bin.js', 'unknown']).status, 1);
+
+test('npx 不需要构建目录，并优先于 PATH 中的同名命令', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alaunch-npx-'));
+    try {
+        cpSync('package.json', join(dir, 'package.json'));
+        cpSync('src', join(dir, 'src'), { recursive: true });
+        symlinkSync(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
+        const globalBin = join(dir, 'global-bin');
+        mkdirSync(globalBin);
+        writeFileSync(join(globalBin, 'alaunch'), '#!/bin/sh\necho wrong-global-alaunch\n', { mode: 0o755 });
+        const result = spawnSync('npx', ['--offline', 'alaunch', '--help'], {
+            cwd: dir,
+            env: { ...process.env, PATH: [globalBin, process.env.PATH].join(delimiter), npm_config_cache: join(dir, 'npm-cache') },
+            encoding: 'utf8',
+            timeout: 30000,
+        });
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, /用法: alaunch \[iterm\|rex\]/);
+        assert.equal(existsSync(join(dir, 'dist')), false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+function assertCliMode(dir, config, args, mode) {
+    const result = spawnSync(process.execPath, [cli, ...args, '--config', config], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, new RegExp(`${mode} 需要`), JSON.stringify(args));
+}
+
+for (const [label, args, mode] of [
+    ['无参数默认 iTerm 和当前目录', [], 'iterm'],
+    ['目录参数默认 iTerm', ['.'], 'iterm'],
+    ['显式 iTerm 当前目录', ['iterm'], 'iterm'],
+    ['显式 iTerm 指定目录', ['iterm', '.'], 'iterm'],
+    ['显式 Rex 当前目录', ['rex'], 'rex'],
+    ['显式 Rex 指定目录', ['rex', '.'], 'rex'],
+]) {
+    test(label, () => {
+        const dir = mkdtempSync(join(tmpdir(), 'alaunch-cli-'));
+        try {
+            const config = join(dir, 'config.toml');
+            // 两种配置均无效，在任何 GUI/终端副作用前验证选中了哪一条分支。
+            writeFileSync(config, '[iterm]\ncommands = []\n[rex]\ncommands = []\n');
+            assertCliMode(dir, config, args, mode);
+        } finally {
+            rmSync(dir, { recursive: true });
+        }
+    });
+}
+
+test('default 可配置为 rex，显式 iterm 仍优先', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alaunch-default-'));
+    try {
+        const config = join(dir, 'config.toml');
+        writeFileSync(config, 'default = "rex"\n[iterm]\ncommands = []\n[rex]\ncommands = []\n');
+        for (const [args, mode] of [
+            [[], 'rex'],
+            [['.'], 'rex'],
+            [['iterm', '.'], 'iterm'],
+        ])
+            assertCliMode(dir, config, args, mode);
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+});
+
+test('default 缺失时为 iterm，非法值被拒绝', () => {
+    const data = { iterm: { commands: ['zsh'] }, rex: { commands: ['zsh'] } };
+    assert.equal(validateConfig(data).mode, 'iterm');
+    assert.equal(validateConfig({ ...data, default: 'rex' }).mode, 'rex');
+    for (const value of ['', 'iTerm', 1, null]) {
+        assert.throws(() => validateConfig({ ...data, default: value }), /default/);
+        assert.equal(validateConfig({ ...data, default: value }, 'iterm').mode, 'iterm');
+    }
+});
+
+test('拒绝多余目录参数和未知选项', () => {
+    for (const args of [['rex', '.', '.'], ['.', '.'], ['--unknown']]) {
+        const result = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+        assert.equal(result.status, 1);
+    }
 });

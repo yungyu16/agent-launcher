@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const script = readFileSync(new URL('../scripts/rex.js', import.meta.url), 'utf8');
+const bundleId = 'com.superlogical.rex';
+const target = 'session:target';
+const makeSession = (host, id, remote = false) => ({ id: () => `${host}/${id}`, remote: () => remote });
+
+function windowFixture({ sessions = [], current = () => null } = {}) {
+    const actions = [];
+    let time = 0;
+    const app = { sessions: () => sessions, currentSession: () => current(time), show: (session) => actions.push(['show', session]), activate: () => actions.push(['activate']) };
+    const bounds = { X: 20, Y: 50, Width: 900, Height: 700 };
+    const run = runInNewContext(`${script}\nrun`, {
+        Application(id) {
+            assert.equal(id, bundleId);
+            return app;
+        },
+        ObjC: { import() {}, unwrap: (value) => value, deepUnwrap: (value) => value, castRefToObject: (value) => value },
+        $: {
+            NSWorkspace: { sharedWorkspace: { frontmostApplication: { bundleIdentifier: bundleId } } },
+            NSRunningApplication: { runningApplicationsWithBundleIdentifier: () => ({ count: 1, objectAtIndex: () => ({ processIdentifier: 23 }) }) },
+            CGWindowListCopyWindowInfo: () => [{ kCGWindowOwnerPID: 23, kCGWindowBounds: bounds, kCGWindowLayer: 0, kCGWindowIsOnscreen: true }],
+            NSScreen: { screens: { count: 0 } },
+            NSRunLoop: { currentRunLoop: { runUntilDate: () => (time += 1000) } },
+            NSDate: { dateWithTimeIntervalSinceNow: () => 0 },
+        },
+        Date: { now: () => time },
+    });
+    return { run, actions, time: () => time };
+}
+
+test('Rex JXA 用本机 session 对象显示目标分组，不接受同 ID 的远端分组', () => {
+    const local = makeSession('local-host', target);
+    const { run, actions } = windowFixture({ sessions: [makeSession('remote-host', target, true), local] });
+    run(['show-session', target]);
+    assert.deepEqual(actions, [['show', local], ['activate']]);
+});
+
+test('Rex JXA 不把其他前台分组的窗口当作目标', () => {
+    const other = makeSession('local-host', 'session:other');
+    const local = makeSession('local-host', target);
+    const { run, time } = windowFixture({ current: (now) => (now === 0 ? other : local) });
+    assert.equal(run(['wait-front', target]), 'windowed');
+    assert.equal(time(), 1000);
+    assert.throws(() => run(['wait-front', 'session:missing']), /目标分组未在前台显示/);
+});

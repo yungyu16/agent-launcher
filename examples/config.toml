@@ -1,10 +1,16 @@
-# 省略 profile，使用 iTerm2 中名为 Default 的 Profile。
-# 如需其他已存在的 Profile，可自行添加 profile 字段。
+# 未在命令行指定终端时使用 iterm 或 rex；省略时为 iterm。
+# default = "iterm"
 
-[native]
+# iTerm2 使用应用设置中的默认 Profile。
+
+[iterm]
 # 按顺序排列；1～4 个非空命令。
-commands = ["exec zsh", "exec zsh"]
+commands = ["exec -l zsh", "exec -l zsh"]
 
-[herdr]
-# 左、右两栏；通过 /bin/zsh -lic 执行，支持用户 alias 和函数。
-commands = ["exec zsh", "exec zsh"]
+[rex]
+# 1～4 个非空命令，布局顺序与 iterm 一致；只在新建项目 tab 时执行。
+commands = ["exec -l zsh", "exec -l zsh"]
+# 省略时为 Projects；同一 session 中每个真实项目目录对应一个 tab。
+session = "Projects"
+# 多个 Mac app client 同时连接时，明确指定目标 ID 或标签。
+# client = "客户端ID或标签"

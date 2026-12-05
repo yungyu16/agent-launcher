@@ -9,7 +9,6 @@ mise trust
 mise install
 mise exec -- npm ci --ignore-scripts
 mise exec -- npm run format:check
-mise exec -- npm run check
 mise exec -- npm test
 ```
 
@@ -17,66 +16,79 @@ npm 只管理开发工具、依赖锁和构建任务；`private: true` 防止误
 
 ## 格式与注释
 
-TypeScript、测试脚本、JSON 与 CI YAML 使用 `mise exec -- npm run format` 格式化，CI 使用 `format:check` 检查。格式规则统一引号、4 空格缩进和括号；行宽阈值保持较高，避免仅为列宽拆断日志、字符串和调用。AppleScript 保留 tab 缩进，使用系统 `osacompile` 检查语法，不交给不支持该语言的格式化器。
+TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 格式化，CI 使用 `format:check` 检查。格式规则统一引号、4 空格缩进和括号；行宽阈值保持较高，避免仅为列宽拆断日志、字符串和调用。两种终端的自动化脚本采用 JXA（JavaScript for Automation），用 `.js` 后缀，运行在 macOS 的 `osascript` 而不是 Node.js 中。
 
 注释重点解释会话生命周期、参数转义、环境传递和行为限制，不复述函数名或逐行解释赋值。改变相关行为时同步维护注释与 README。
 
 ## 代码结构
 
-- `src/bin.ts`：唯一 CLI 入口，负责参数解析、运行环境与本地输入检查、退出状态。
-- `src/launch.ts`：接收校验后的请求，调度工作空间启动或 Herdr 客户端连接。
-- `src/iterm.ts`：AppleScript 参数适配、脚本定位和 Herdr 可执行文件检查。
-- `src/config.ts`：XDG 路径、TOML 解析与当前模式校验。
-- `src/herdr.ts`：稳定会话标识、服务就绪、布局初始化与客户端连接。
-- `src/herdr-api.ts`：显式 session 的命令执行、JSON 查询和 pane ID 校验。
-- `scripts/iterm/common.applescript`：两种模式共享的窗口查找和焦点收尾。
-- `scripts/iterm/native.applescript`、`herdr.applescript`：各自的项目 tab 识别与初始化。
+- `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
+- `src/paths.ts`：CLI 命名 `alaunch` 与安装包根目录；配置、状态及资源定位共用该入口。
+- `src/iterm.ts`：iTerm2 原生模式的参数适配与脚本定位。
+- `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
+- `src/rex.ts`：定位项目的持久化 session/tab ID，缺失时用单次 Rex 请求提交 1～4 栏布局、创建项目 tab。
+- `src/rex-api.ts`：Rex CLI 查找、进程调用、环境隔离、超时及 JSON 响应校验。
+- `src/rex-state.ts`：XDG 状态目录、项目映射、pending 创建标记与启动锁；独占状态读写和锁的释放。
+- `src/rex-app.ts`：连接和选择 Mac app client；先显示目标分组，再选中项目 tab。没有原生窗口时打开 Rex，只对新开的首窗请求全屏。
+- `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
+- `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
 - `examples/config.toml`：完整的最小用户配置，不含个人命令。
-- `test/`：配置与 CLI 测试，以及使用可执行替身的 Herdr 流程测试。
-- `scripts/package.ts`：只生成发布归档与 SHA-256，不修改 Formula。
+- `test/`：配置、CLI 与发布规则测试；`test/rex.test.js` 使用 fake binary 验证 Rex 流程，不运行真实 AI。
+- `scripts/archive.ts`：归档内容清单（运行文件与说明文档）、目录快照复制、归档自检与 SHA-256 校验；打包与发布共用。
+- `scripts/package.ts`：生成发布归档与 SHA-256 并自检，不修改 Formula、不触网。
+- TypeScript 文件互相导入时使用 `.ts` 扩展名：Node 24 直接执行源码，tsc 编译时改写为 `.js`。发布归档中的 `bin` 仍指向编译产物。
 - `scripts/publish.ts`：校验 tag、验证独立归档、发布 Release 和回写 Formula；相关纯校验函数在同一文件内，测试直接导入，不触发文件读取或网络操作。
 
-macOS 自带 `osascript` / `osacompile` 和 Shell 用于系统集成，不通过版本管理器安装。安装 iTerm2 后执行：
+macOS 自带 `osascript` / `osacompile` 和 Shell 用于系统集成，不通过版本管理器安装。用 `osacompile` 检查两个脚本的语法：
 
 ```sh
-osacompile -o /tmp/iterm2-launch-common.scpt scripts/iterm/common.applescript
-osacompile -o /tmp/iterm2-launch-native.scpt scripts/iterm/native.applescript
-osacompile -o /tmp/iterm2-launch-herdr.scpt scripts/iterm/herdr.applescript
+osacompile -l JavaScript -o /tmp/agent-launcher-iterm.scpt scripts/iterm.js
+osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 ```
+
+## 本地调试
+
+交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。测试时建议用 `XDG_STATE_HOME` 指向临时目录隔离状态，避免覆盖个人项目的 tab 映射。
 
 ## 验证范围
 
-自动测试覆盖配置优先级和错误、命令数量、XDG 路径、Shell 引号、会话标识、Herdr 新建/复用/分屏失败、结构化错误分类、启动总预算、忽略 SIGTERM 的请求子进程超时终止，以及不依赖 GUI 的帮助和版本。CI 还编译 AppleScript；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
+自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、项目映射和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 还编译 JXA；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
 
-发布前在隔离的测试目录和 Profile 中进行交互验收：
+发布前使用隔离的测试目录和 Rex session 进行交互验收；iTerm2 使用应用设置中的默认 Profile：
 
 1. 原生 1～4 栏：顺序、cwd、命令执行、新建与复用。
-2. Herdr 首次双栏、再次打开不重复执行命令、关闭 tab 后重新连接。
-3. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
-4. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
-5. 配置更新不打断已有进程；初始化失败不重复发送命令。
+2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
+3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
+4. 配置更新不打断已有进程；初始化失败不重复发送命令。
+5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab，关闭 tab 后重新新建。
+6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口（两者首次开窗都全屏）、已有窗口在后台/最小化/其他 Space（不改变全屏状态），以及多个原生窗口时切到正确标签；Remote Control 未开启或客户端选择不明确时给出错误。
+7. Rex 并发首次启动不重复创建 tab；创建结果不明时停止重试，置前失败后复用同一个 tab 而不重发命令。分别验证 PATH 中的 CLI 和应用内 CLI 路径；测试时使用独立状态目录，不删除其他任务的锁或映射。
 
-不使用真实个人 Agent 作为自动测试进程，不关闭用户已有窗口。测试创建的 tab/server 只清理本次明确记录的标识。
+验收报告区分 fake binary 自动测试、真实 Rex GUI/Agent 测试和机器 reboot 测试，并注明版本及未执行项。真实 Pi 恢复需核对 OSC 7577 和信任规则；关闭并重开应用的成功不代表机器 reboot 后恢复成功，也不据 Pi 的结果承诺 Codex 恢复。
+
+不使用真实个人 Agent 作为自动测试进程，不关闭用户已有窗口。测试创建的 tab 和状态映射只清理本次明确记录的标识；不自动修改个人配置、Rex 键位或信任设置。
 
 ## 发布 Homebrew 版本
 
-本仓库兼作 Tap。**推送 `vX.Y.Z` tag 会自动验证、发布 GitHub Release，再更新默认分支的 Formula。** 普通分支提交与 PR 只运行 CI；不会发布。暂不发布预发行版本，`v0.2.0-beta` 或版本不匹配的 tag 会失败。
+本仓库兼作 Tap，仓库名和包名均为 `agent-launcher`，CLI 为 `alaunch`。**推送 `vX.Y.Z` tag 会自动验证、发布 GitHub Release，再更新默认分支的 Formula。** 普通分支提交与 PR 只运行 CI；不会发布。暂不发布预发行版本，`v0.2.0-beta` 或版本不匹配的 tag 会失败。
+
+Homebrew 只安装正式归档，不从源码构建；本地调试使用 npx。`brew test` 验证已安装版本和基本帮助。
 
 ### 维护者操作
 
-先提交本次功能与文档，再提升版本。以下以 `0.1.5` 为例，替换为实际的新版本：
+先提交功能与文档，再提升版本。将 `version` 替换为要发布的版本：
 
 ```sh
-mise exec -- npm version 0.1.5 --no-git-tag-version
+version=0.2.0
+mise exec -- npm version "$version" --no-git-tag-version
 mise exec -- npm run format:check
-mise exec -- npm run check
 mise exec -- npm test
 
 git add package.json package-lock.json
-git commit -m "chore: 发布 0.1.5"
-git tag v0.1.5
+git commit -m "chore: 发布 $version"
+git tag "v$version"
 git push origin main
-git push origin v0.1.5
+git push origin "v$version"
 ```
 
 tag 必须指向准备发布的提交，且与该提交 `package.json` 的版本严格一致。`npm version` 同步更新锁文件；不要手改锁文件。不要手工修改 Formula 的 URL/SHA，也不用在本机上传 Release 资产。
@@ -85,7 +97,7 @@ GitHub Actions 的 **Release** 工作流全部成功后，默认分支会增加�
 
 ### 自动化顺序与权限
 
-1. **verify**：复用 CI，核对 tag/版本，执行格式、类型、测试、AppleScript 编译，并验证独立发布归档。
+1. **verify**：复用 CI，核对 tag/版本，执行格式、类型、测试、JXA 编译，并验证独立发布归档。
 2. **publish**：在干净构建后生成 `.tar.gz` 和 `.sha256`，解包到临时目录验证 CLI 版本、帮助、配置错误路径和必需资源，再创建草稿 Release、上传资产并正式发布。
 3. **formula**：发布成功后，通过 GitHub Contents API 更新默认分支的 Formula URL/SHA。按文件 SHA 做冲突检查，发生并发冲突时重新读取；已是更高版本时不降级，同版本不同 SHA 时拒绝覆盖。
 
@@ -98,12 +110,11 @@ Formula 更新在资产正式可下载后发生，避免 Tap 先指向尚未上�
 ```sh
 mise exec -- npm ci --ignore-scripts
 mise exec -- npm run release
-mise exec -- npm run test:package
 ```
 
-构建会清空 `dist/` 再编译，防止删除或改名的源码留下旧产物。打包只收录运行代码、AppleScript、示例、文档及 TOML 解析器及其许可证，不收录开发依赖。产物在忽略的 `.release/` 下；本地打包不会改动 Formula 或上传文件。
+构建会清空 `dist/` 再编译，防止删除或改名的源码留下旧产物。打包只收录运行代码、JXA 脚本、示例、文档及 TOML 解析器及其许可证，不收录开发依赖。产物为 `.release/agent-launcher-<version>.tar.gz` 和同名 `.sha256`，归档顶层目录为 `agent-launcher-<version>/`；本地打包不会改动 Formula 或上传文件，也不能替换同版本的正式资产。
 
-安装逻辑直接维护在 `Formula/iterm2-launcher.rb`；如果修改了安装结构，仍需验证真实 Homebrew 安装及 `brew test`。归档检查不等于 Homebrew 安装验收，也不等于 GUI 验收。CI 与 Release 不启动真实 Agent。
+安装逻辑直接维护在 `Formula/agent-launcher.rb`，Formula class 为 `AgentLauncher`，安装的命令为 `alaunch`；如果修改了安装结构，仍需验证真实 Homebrew 安装及 `brew test`。归档检查不等于 Homebrew 安装验收，也不等于 GUI 验收。CI 与 Release 不启动真实 Agent。
 
 ### 失败、重试与回滚
 

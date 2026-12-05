@@ -18,16 +18,10 @@ jobs:
               run: node scripts/publish.ts check-tag
             - run: npm ci --ignore-scripts
             - run: npm run format:check
-            - run: npm run check
             - run: npm test
-            - name: Compile AppleScript against iTerm2 dictionary
+            - name: Compile macOS automation scripts
               run: |
-                  brew install --cask iterm2
-                  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/iTerm.app
-                  osacompile -o /tmp/native.scpt scripts/iterm/native.applescript
-                  osacompile -o /tmp/herdr.scpt scripts/iterm/herdr.applescript
-                  osacompile -o /tmp/common.scpt scripts/iterm/common.applescript
+                  osacompile -l JavaScript -o /tmp/iterm.scpt scripts/iterm.js
+                  osacompile -l JavaScript -o /tmp/rex.scpt scripts/rex.js
             - name: Verify distributable
-              run: |
-                  npm run release
-                  npm run test:package
+              run: npm run release

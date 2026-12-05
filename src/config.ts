@@ -2,38 +2,57 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parse } from 'smol-toml';
+import { configFileName } from './paths.ts';
+import { isValidName } from './validate.ts';
 
-export type Mode = 'native' | 'herdr';
+export type Mode = 'iterm' | 'rex';
 
-export interface LaunchConfig {
-    profile: string;
+export interface ItermConfig {
     commands: string[];
 }
+
+export interface RexConfig {
+    commands: string[];
+    session: string;
+    client?: string;
+}
+
+export type LaunchConfig = { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig };
 
 export function configPath(env: NodeJS.ProcessEnv = process.env, home = homedir()) {
     const root = env.XDG_CONFIG_HOME || join(home, '.config');
     if (!isAbsolute(root)) throw new Error('XDG_CONFIG_HOME 必须是绝对路径');
-    return join(root, 'iterm2-launcher', 'config.toml');
+    return join(root, configFileName);
 }
 
-export function validateConfig(data: Record<string, unknown>, mode: Mode, profileOverride?: string): LaunchConfig {
-    const profile = profileOverride ?? data.profile ?? 'Default';
-    if (typeof profile !== 'string' || !profile.trim()) throw new Error('profile 必须是非空字符串');
-    // 只校验当前模式，允许配置文件仅声明 native 或 herdr；命令行 Profile 优先。
+export function validateConfig(data: Record<string, unknown>, explicitMode?: Mode): LaunchConfig {
+    const mode = explicitMode ?? (data.default === undefined ? 'iterm' : data.default);
+    if (mode !== 'iterm' && mode !== 'rex') throw new Error('default 只能是 iterm 或 rex');
+    // 只校验当前模式，允许配置文件仅声明所用的终端。
     const section = data[mode];
-    const commands = section && typeof section === 'object' ? (section as Record<string, unknown>).commands : undefined;
-    if (!Array.isArray(commands) || commands.some((c) => typeof c !== 'string' || !c.trim() || c.includes('\0'))) {
+    const values = section && typeof section === 'object' ? (section as Record<string, unknown>) : {};
+    const commands = values.commands;
+    // 命令会写进终端，统一用名称规则：非空且不含控制字符，避免注入终端控制序列。
+    if (!Array.isArray(commands) || commands.some((c) => !isValidName(c))) {
         throw new Error(`[${mode}].commands 必须是非空命令组成的数组`);
     }
-    if (mode === 'native' ? commands.length < 1 || commands.length > 4 : commands.length !== 2) {
-        throw new Error(mode === 'native' ? 'native 需要 1～4 个命令' : 'herdr 需要恰好两个命令');
+    if (commands.length < 1 || commands.length > 4) {
+        throw new Error(`${mode} 需要 1～4 个命令`);
     }
-    return { profile, commands };
+    if (mode === 'rex') {
+        const session = values.session ?? 'Projects';
+        if (!isValidName(session)) throw new Error('[rex].session 必须是非空且无控制字符的名称');
+        const client = values.client;
+        if (client !== undefined && !isValidName(client)) throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
+        return { mode, config: { commands, session, ...(client === undefined ? {} : { client }) } };
+    }
+    return { mode, config: { commands } };
 }
 
-export function loadConfig(path: string, mode: Mode, profile?: string): LaunchConfig {
+export function loadConfig(path: string, mode?: Mode): LaunchConfig {
     try {
-        return validateConfig(parse(readFileSync(path, 'utf8')), mode, profile);
+        const data = parse(readFileSync(path, 'utf8'));
+        return validateConfig(data, mode);
     } catch (error) {
         throw new Error(`配置 ${path}: ${error instanceof Error ? error.message : String(error)}`);
     }

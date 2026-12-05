@@ -1,0 +1,86 @@
+import { spawnSync } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import { isValidId } from './validate.ts';
+
+export type Json = Record<string, unknown>;
+
+export interface RexCli {
+    execute(args: string[], timeout?: number): string;
+    query(args: string[], timeout?: number): Json;
+    call(method: string, args: Json): Json;
+}
+
+export const requestTimeout = 5000;
+
+function findRex(): string {
+    const candidates = [
+        // PATH 优先：开发或自行安装的 CLI 排在最前。
+        ...(process.env.PATH ?? '').split(delimiter).map((directory) => resolve(directory, 'rex')),
+        // 回退到 Mac App 内随附的同版本 CLI。
+        '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex',
+        join(homedir(), 'Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'),
+    ];
+    for (const candidate of candidates) {
+        try {
+            if (!statSync(candidate).isFile()) continue;
+            accessSync(candidate, constants.X_OK);
+            return candidate;
+        } catch {
+            // 未安装 CLI 到 PATH 时，使用 Mac App 内随附的同版本 CLI。
+        }
+    }
+    throw new Error('找不到 Rex CLI，请安装 Rex.app 或把 rex 加入 PATH');
+}
+
+function object(value: unknown, context: string): Json {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Rex ${context} 返回无效对象`);
+    return value as Json;
+}
+
+export function id(value: unknown, context: string): string {
+    if (!isValidId(value)) throw new Error(`Rex ${context} 缺少有效 ID`);
+    return value;
+}
+
+export function list(value: unknown, context: string): Json[] {
+    if (!Array.isArray(value)) throw new Error(`Rex ${context} 缺少有效列表`);
+    return value.map((item) => object(item, context));
+}
+
+function parseResponse(raw: string, context: string, uncertainty = ''): Json {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        throw new Error(`Rex ${context} 返回无效 JSON${uncertainty}`);
+    }
+    const result = object(parsed, context);
+    if (result.error) throw new Error(`Rex 返回错误：${JSON.stringify(result.error)}`);
+    return result;
+}
+
+export function createRexCli(project: string, binary = findRex()): RexCli {
+    const environment = { ...process.env };
+    // 调用可能来自任意 Rex pane；一律显式定位本机项目，避免继承焦点/远端上下文。
+    for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_CLIENT', 'REX_SERVER']) delete environment[key];
+
+    function execute(args: string[], timeout = requestTimeout): string {
+        const result = spawnSync(binary, ['--timeout', `${timeout}ms`, ...args], { cwd: project, env: environment, encoding: 'utf8', timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
+        if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') throw new Error(`Rex 请求超时：${args.slice(0, 2).join(' ')}；操作可能已生效，请先检查 Rex，启动器不会重发`);
+        if (result.error) throw result.error;
+        if (result.status !== 0) throw new Error(`Rex ${args.slice(0, 2).join(' ')} 失败：${result.stderr.trim() || result.stdout.trim() || `退出码 ${result.status}`}`);
+        return result.stdout;
+    }
+
+    function query(args: string[], timeout?: number): Json {
+        return parseResponse(execute([...args, '--json'], timeout), args.slice(0, 2).join(' '));
+    }
+
+    function call(method: string, args: Json): Json {
+        return parseResponse(execute(['api', 'call', method, JSON.stringify(args)]), method, '；操作可能已生效，请先检查 Rex 实际状态');
+    }
+
+    return { execute, query, call };
+}
