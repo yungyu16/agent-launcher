@@ -2,8 +2,8 @@ class AgentLauncher < Formula
   desc "Launch project terminal workspaces"
   homepage "https://github.com/yungyu16/agent-launcher"
   # 历史归档保留发布时的文件名与 SHA；后续版本由发布脚本更新 URL。
-  url "https://github.com/yungyu16/agent-launcher/releases/download/v0.2.0/agent-launcher-0.2.0.tar.gz"
-  sha256 "ff57f74ec031b6136323b3e19ccf8303601975f7483223c67017733dea193e16"
+  url "https://github.com/yungyu16/agent-launcher/releases/download/v0.2.1/agent-launcher-0.2.1.tar.gz"
+  sha256 "05b7beb68498baf22b1e267de606c831e65dd313c4ba2be8a7e275f16850d265"
   license "MIT"
 
   depends_on :macos
