@@ -11,7 +11,6 @@ export interface ItermConfig {
 
 export interface RexConfig {
     commands: string[];
-    session: string;
     client?: string;
 }
 
@@ -43,12 +42,10 @@ export function validateConfig(data: Record<string, unknown>, explicitMode?: Mod
         throw new Error(`${mode} 需要 1～4 个命令`);
     }
     if (mode === 'rex') {
-        const session = values.session ?? 'Projects';
-        if (!isValidName(session)) throw new Error('[rex].session 必须是非空且无控制字符的名称');
         const client = values.client;
         if (client !== undefined && !isValidName(client))
             throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
-        return { mode, config: { commands, session, ...(client === undefined ? {} : { client }) } };
+        return { mode, config: { commands, ...(client === undefined ? {} : { client }) } };
     }
     return { mode, config: { commands } };
 }

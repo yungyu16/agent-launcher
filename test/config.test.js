@@ -32,20 +32,19 @@ test('iTerm 校验命令数量与类型', () => {
         assert.throws(() => validateConfig({ iterm: { commands } }, 'iterm'));
 });
 
-test('Rex 校验命令、分组和客户端', () => {
+test('Rex 校验命令和可选客户端', () => {
     for (let n = 1; n <= 4; n++)
         assert.deepEqual(validateConfig({ rex: { commands: Array(n).fill('exec zsh') } }, 'rex').config, {
             commands: Array(n).fill('exec zsh'),
-            session: 'Projects',
         });
-    assert.deepEqual(
-        validateConfig({ rex: { commands: ['pi'], session: 'Work', client: 'mac-client' } }, 'rex').config,
-        { commands: ['pi'], session: 'Work', client: 'mac-client' },
-    );
+    assert.deepEqual(validateConfig({ rex: { commands: ['pi'], client: 'mac-client' } }, 'rex').config, {
+        commands: ['pi'],
+        client: 'mac-client',
+    });
     for (const commands of [[], [''], ['pi\0bad'], ['pi\u001b[31m'], Array(5).fill('sh')])
         assert.throws(() => validateConfig({ rex: { commands } }, 'rex'));
-    for (const section of [{ session: '' }, { session: 'bad\nname' }, { client: 12 }, { client: '' }])
-        assert.throws(() => validateConfig({ rex: { commands: ['pi'], ...section } }, 'rex'));
+    for (const client of [12, '', 'bad\nname'])
+        assert.throws(() => validateConfig({ rex: { commands: ['pi'], client } }, 'rex'), /client/);
     assert.throws(() => validateConfig({ iterm: { commands: ['pi'] } }, 'rex'), /commands/);
 });
 

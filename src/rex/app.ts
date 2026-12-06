@@ -13,9 +13,15 @@ import {
 } from './cli.ts';
 import { macRexWindow, type RexWindowControl } from './window.ts';
 
+export interface RexTabTarget {
+    sessionId: string;
+    windowId: string;
+    focusBlockId?: string;
+}
+
 export interface RexApp {
     hostId: string;
-    showTab(sessionId: string, windowId: string, focusBlockId?: string): void;
+    showTab(target: RexTabTarget): void;
 }
 
 // 只有启动探测允许等待和重试；选标签和创建布局不经过这里。
@@ -112,7 +118,7 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
 
     return {
         hostId,
-        showTab(sessionId: string, windowId: string, focusBlockId?: string): void {
+        showTab({ sessionId, windowId, focusBlockId }): void {
             try {
                 windows.showSession(sessionId);
             } catch (error) {

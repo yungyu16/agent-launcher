@@ -25,7 +25,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
 - `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
-- `src/rex/launch.ts`：从 Rex 读取 pane 的工作目录；匹配就复用，缺失才一次创建整个布局。
+- `src/rex/launch.ts`：在本机 Rex 工作区的所有分组中按 pane 的当前目录匹配项目；匹配就复用，没有匹配才在 `alaunch` 分组一次创建整个布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
 - `src/rex/app.ts`：核对本机工作区，等待 Mac 客户端，通过 Rex 自己的动作选中标签和 pane。
 - `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前，不负责项目或存档的查找。
@@ -48,21 +48,22 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 ## 本地调试
 
-交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。交互测试使用临时项目目录、配置和单独的 Rex 分组，不选择个人工作区里的现有标签。
+交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。交互测试使用临时项目目录、配置和单独的 Rex 测试分组；无匹配时新 tab 会建在 `alaunch` 分组。只操作本次测试创建的标签，不选择个人工作区里的现有标签。
 
 ## 验证范围
 
 自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、目录匹配和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 还编译 JXA；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
 
-发布前使用隔离的测试目录和 Rex session 进行交互验收；iTerm2 使用应用设置中的默认 Profile：
+发布前使用隔离的测试目录和 Rex 测试分组进行交互验收；iTerm2 使用应用设置中的默认 Profile：
 
 1. 原生 1～4 栏：顺序、cwd、命令执行、新建与复用。
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
 3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
 5. Rex 1～4 栏的顺序、cwd、首次执行和复用。iTerm2 和 Rex 都要验证：焦点栏优先、无焦点看第一栏、其他栏兜底、同级多个 tab 命中时报错。Rex 的前台命令退出后应回到原 zsh。
-6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口、已有窗口在后台/最小化/其他 Space，以及多个原生窗口时切到正确标签；确认新开和复用都不会切换全屏；Remote Control 未开启或客户端选择不明确时给出错误。
-7. 关闭项目标签后再次运行只初始化一次；创建失败不重试，置前失败后下一次按实时目录查找。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
+6. Rex 在非 `alaunch` 的测试分组里也能复用项目；不同分组的多个 tab 在同一优先级命中时报错，不创建新 tab。完全未命中时新 tab 应建在 `alaunch`，并在该分组尚不存在的测试环境验证自动创建。
+7. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口、已有窗口在后台/最小化/其他 Space，以及多个原生窗口时切到正确标签；确认新开和复用都不会切换全屏；Remote Control 未开启或客户端选择不明确时给出错误。
+8. 关闭唯一匹配的项目标签后再次运行只初始化一次；创建失败不重试，置前失败后下一次按实时目录查找。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
 
 涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对工作区身份、原 tab ID、布局和初始化命令计数；错误 Server 占用本机 socket 时，确认拒绝且不新建标签。
 

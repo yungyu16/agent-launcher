@@ -10,7 +10,5 @@ commands = ["exec -l zsh", "exec -l zsh"]
 [rex]
 # 1～4 个非空命令，布局顺序与 iterm 一致；只在新建项目 tab 时执行。
 commands = ["exec -l zsh", "exec -l zsh"]
-# 省略时为 Projects；同一 session 中每个真实项目目录对应一个 tab。
-session = "Projects"
 # 多个 Mac app client 同时连接时，明确指定目标 ID 或标签。
 # client = "客户端ID或标签"

@@ -6,9 +6,10 @@ import { basename, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-const config = { session: 'Projects', commands: ["echo 'left'; echo $HOME", 'echo right'] };
+const config = { commands: ["echo 'left'; echo $HOME", 'echo right'] };
+const creationGroup = 'alaunch';
 const hostId = 'local-rex';
-const sessionId = 'session:projects';
+const sessionId = 'session:alaunch';
 const windowId = 'window:project';
 const terminal = 'com.superlogical.terminal';
 const client = {
@@ -152,7 +153,7 @@ function clients(records = [client]) {
     return reply('client ls', { clients: records });
 }
 
-function sessions(records = [{ session_id: sessionId, label: config.session }]) {
+function sessions(records = [{ session_id: sessionId, label: creationGroup }]) {
     return reply('ls', { sessions: records });
 }
 
@@ -168,8 +169,12 @@ function tab(tabId, focused, blocks) {
     return { window_id: tabId, focused_block_id: focused, layers: [{ kind: 'tiled', blocks }] };
 }
 
+function viewIn(groupId, ...windows) {
+    return reply('api session.view', { session_id: groupId, windows });
+}
+
 function view(...windows) {
-    return reply('api session.view', { session_id: sessionId, windows });
+    return viewIn(sessionId, ...windows);
 }
 
 function at(cwd) {
@@ -195,11 +200,11 @@ function failed(result, pattern) {
     assert.deepEqual(result.remaining, []);
 }
 
-function selected(result, expectedWindow = windowId, expectedClient = client.client_id) {
+function selected(result, { window = windowId, clientId = client.client_id, group = sessionId } = {}) {
     const selections = result.calls.filter(({ name }) => name === select.command);
     assert.equal(selections.length, 1);
-    assert.deepEqual(selections[0].args.slice(0, -1), ['do', '-C', expectedClient, 'session.select', '--args']);
-    assert.deepEqual(JSON.parse(selections[0].args.at(-1)), { session_id: sessionId, window_id: expectedWindow });
+    assert.deepEqual(selections[0].args.slice(0, -1), ['do', '-C', clientId, 'session.select', '--args']);
+    assert.deepEqual(JSON.parse(selections[0].args.at(-1)), { session_id: group, window_id: window });
 }
 
 function paneQueries(result) {
@@ -246,7 +251,7 @@ for (const [index, layout] of layoutCases.entries()) {
             const creation = result.calls.find(({ name }) => name === made.command);
             const actual = JSON.parse(creation.args.at(-1));
             assert.deepEqual(actual, {
-                label: config.session,
+                label: creationGroup,
                 initial_windows: [
                     {
                         window_label: basename(project),
@@ -483,24 +488,88 @@ test('多个在线 Mac 客户端未指定时停止，指定标签时只操作该
             { configuration: { ...config, client: 'Work Mac' } },
         );
         succeeded(result, 'reused');
-        selected(result, windowId, other.client_id);
+        selected(result, { clientId: other.client_id });
     });
 });
 
-test('同名 Rex 分组不猜测，不新建项目标签', () => {
-    fixture(({ invoke }) =>
-        failed(
-            invoke([
-                server(),
-                clients(),
-                sessions([
-                    { session_id: sessionId, label: config.session },
-                    { session_id: 'session:other', label: config.session },
-                ]),
+test('项目 tab 移到别的分组后仍能复用，不改名或搬动已有分组', () => {
+    fixture(({ project, invoke }) => {
+        const other = 'session:work';
+        const result = invoke([
+            server(),
+            clients(),
+            sessions([
+                { session_id: sessionId, label: creationGroup },
+                { session_id: other, label: 'Work' },
             ]),
-            /多个名为 Projects 的 Rex 分组/,
-        ),
-    );
+            view(tab('window:unrelated', 'pane:unrelated', [pane('pane:unrelated'), pane('pane:alternate')])),
+            viewIn(other, tab(windowId, 'pane:project', [pane('pane:project')])),
+            at('/tmp/elsewhere'),
+            at(project),
+            select,
+        ]);
+        succeeded(result, 'reused');
+        selected(result, { group: other });
+        assert.deepEqual(paneQueries(result), ['pane:unrelated', 'pane:project']);
+        assert.equal(result.windows[1].sessionId, other);
+    });
+});
+
+test('跨两个 Rex 分组的同级 pane 命中也视为歧义，不新建', () => {
+    fixture(({ project, invoke }) => {
+        const other = 'session:work';
+        const result = invoke([
+            server(),
+            clients(),
+            sessions([
+                { session_id: sessionId, label: creationGroup },
+                { session_id: other, label: 'Work' },
+            ]),
+            view(tab('window:a', 'pane:a', [pane('pane:a')])),
+            viewIn(other, tab('window:b', 'pane:b', [pane('pane:b')])),
+            at(project),
+            at(project),
+        ]);
+        failed(result, /找到多个匹配该项目目录/);
+        assert.deepEqual(
+            result.windows.map(({ event }) => event),
+            ['open'],
+        );
+    });
+});
+
+test('没有项目命中时，不把新标签放进已有的其他分组', () => {
+    fixture(({ invoke }) => {
+        const other = 'session:projects';
+        const result = invoke([
+            server(),
+            clients(),
+            sessions([{ session_id: other, label: 'Projects' }]),
+            viewIn(other, tab('window:unrelated', 'pane:unrelated', [pane('pane:unrelated')])),
+            at('/tmp/elsewhere'),
+            reply('api session.create', { session_id: sessionId, initial_windows: [{ window_id: windowId }] }),
+            select,
+        ]);
+        succeeded(result, 'created');
+        const creation = result.calls.find(({ name }) => name === 'api session.create');
+        assert.equal(JSON.parse(creation.args.at(-1)).label, creationGroup);
+        selected(result);
+    });
+});
+
+test('默认分组重名不妨碍复用，只在确实要新建时拒绝任意选组', () => {
+    fixture(({ project, invoke }) => {
+        const other = 'session:other';
+        const list = sessions([
+            { session_id: sessionId, label: creationGroup },
+            { session_id: other, label: creationGroup },
+        ]);
+        const structure = [server(), clients(), list, view(), viewIn(other, tab(windowId, 'pane:a', [pane('pane:a')]))];
+        const existing = invoke([...structure, at(project), select]);
+        succeeded(existing, 'reused');
+        selected(existing, { group: other });
+        failed(invoke([...structure, at('/tmp/elsewhere')]), /多个名为 alaunch 的 Rex 分组/);
+    });
 });
 
 test('Rex 复用时先显示分组，再选择目标标签，不额外操作窗口', () => {
