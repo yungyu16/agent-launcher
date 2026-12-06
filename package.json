@@ -1,6 +1,6 @@
 {
     "name": "agent-launcher",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "private": true,
     "description": "Project terminal workspaces in iTerm2 or Rex",
     "type": "module",
