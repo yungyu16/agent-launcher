@@ -1,9 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { parseRequest } from '../dist/src/bin.js';
 import { configPath, loadConfig, validateConfig } from '../dist/src/config.js';
 
 const cli = resolve('dist/src/bin.js');
@@ -15,15 +26,26 @@ test('XDG 路径使用新项目名，拒绝相对配置目录', () => {
 });
 
 test('iTerm 校验命令数量与类型', () => {
-    for (let n = 1; n <= 4; n++) assert.equal(validateConfig({ iterm: { commands: Array(n).fill('zsh') } }, 'iterm').config.commands.length, n);
-    for (const commands of [[], [''], [' '], [1], Array(5).fill('zsh')]) assert.throws(() => validateConfig({ iterm: { commands } }, 'iterm'));
+    for (let n = 1; n <= 4; n++)
+        assert.equal(validateConfig({ iterm: { commands: Array(n).fill('zsh') } }, 'iterm').config.commands.length, n);
+    for (const commands of [[], [''], [' '], [1], Array(5).fill('zsh')])
+        assert.throws(() => validateConfig({ iterm: { commands } }, 'iterm'));
 });
 
 test('Rex 校验命令、分组和客户端', () => {
-    for (let n = 1; n <= 4; n++) assert.deepEqual(validateConfig({ rex: { commands: Array(n).fill('exec zsh') } }, 'rex').config, { commands: Array(n).fill('exec zsh'), session: 'Projects' });
-    assert.deepEqual(validateConfig({ rex: { commands: ['pi'], session: 'Work', client: 'mac-client' } }, 'rex').config, { commands: ['pi'], session: 'Work', client: 'mac-client' });
-    for (const commands of [[], [''], ['pi\0bad'], ['pi\u001b[31m'], Array(5).fill('sh')]) assert.throws(() => validateConfig({ rex: { commands } }, 'rex'));
-    for (const section of [{ session: '' }, { session: 'bad\nname' }, { client: 12 }, { client: '' }]) assert.throws(() => validateConfig({ rex: { commands: ['pi'], ...section } }, 'rex'));
+    for (let n = 1; n <= 4; n++)
+        assert.deepEqual(validateConfig({ rex: { commands: Array(n).fill('exec zsh') } }, 'rex').config, {
+            commands: Array(n).fill('exec zsh'),
+            session: 'Projects',
+        });
+    assert.deepEqual(
+        validateConfig({ rex: { commands: ['pi'], session: 'Work', client: 'mac-client' } }, 'rex').config,
+        { commands: ['pi'], session: 'Work', client: 'mac-client' },
+    );
+    for (const commands of [[], [''], ['pi\0bad'], ['pi\u001b[31m'], Array(5).fill('sh')])
+        assert.throws(() => validateConfig({ rex: { commands } }, 'rex'));
+    for (const section of [{ session: '' }, { session: 'bad\nname' }, { client: 12 }, { client: '' }])
+        assert.throws(() => validateConfig({ rex: { commands: ['pi'], ...section } }, 'rex'));
     assert.throws(() => validateConfig({ iterm: { commands: ['pi'] } }, 'rex'), /commands/);
 });
 
@@ -42,7 +64,10 @@ test('读取 TOML 并提供文件错误上下文', () => {
 
 test('帮助和版本的长短选项均不需要配置或 GUI', () => {
     function output(flag) {
-        const result = spawnSync(process.execPath, [cli, flag], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: 'relative' } });
+        const result = spawnSync(process.execPath, [cli, flag], {
+            encoding: 'utf8',
+            env: { ...process.env, XDG_CONFIG_HOME: 'relative' },
+        });
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stderr, '');
         return result.stdout;
@@ -71,7 +96,11 @@ test('npx 不需要构建目录，并优先于 PATH 中的同名命令', () => {
         writeFileSync(join(globalBin, 'alaunch'), '#!/bin/sh\necho wrong-global-alaunch\n', { mode: 0o755 });
         const result = spawnSync('npx', ['--offline', 'alaunch', '--help'], {
             cwd: dir,
-            env: { ...process.env, PATH: [globalBin, process.env.PATH].join(delimiter), npm_config_cache: join(dir, 'npm-cache') },
+            env: {
+                ...process.env,
+                PATH: [globalBin, process.env.PATH].join(delimiter),
+                npm_config_cache: join(dir, 'npm-cache'),
+            },
             encoding: 'utf8',
             timeout: 30000,
         });
@@ -79,6 +108,26 @@ test('npx 不需要构建目录，并优先于 PATH 中的同名命令', () => {
         assert.equal(result.status, 0, result.stderr);
         assert.match(result.stdout, /用法: alaunch \[iterm\|rex\]/);
         assert.equal(existsSync(join(dir, 'dist')), false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('CLI 在分发前为两种后端统一解析真实项目目录', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alaunch-project-'));
+    const project = join(dir, 'project');
+    const link = join(dir, 'link');
+    const config = join(dir, 'config.toml');
+    try {
+        mkdirSync(project);
+        symlinkSync(project, link, 'dir');
+        writeFileSync(config, '[iterm]\ncommands = ["zsh"]\n[rex]\ncommands = ["zsh"]\n');
+        for (const mode of ['iterm', 'rex']) {
+            const request = parseRequest([mode, link, '--config', config]);
+            assert.equal(request.mode, mode);
+            assert.equal(request.project, realpathSync(project));
+            assert.throws(() => parseRequest([mode, config, '--config', config]), /必须是目录/);
+        }
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

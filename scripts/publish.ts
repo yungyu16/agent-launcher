@@ -13,17 +13,44 @@ function publish(version: string): void {
     validateTag(tag, version);
     if (!repository) throw new Error('缺少 GITHUB_REPOSITORY');
     const name = `agent-launcher-${version}.tar.gz`;
-    const probe = spawnSync('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft'], { encoding: 'utf8' });
+    const probe = spawnSync('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft'], {
+        encoding: 'utf8',
+    });
     let directory = '.release';
     let draft = true;
     if (probe.status === 0) {
         // 重试使用远端原资产；不使用本次重新打包的字节覆盖同版本文件。
         draft = JSON.parse(probe.stdout).isDraft;
         directory = mkdtempSync(join(tmpdir(), 'agent-launcher-existing-release-'));
-        gh(['release', 'download', tag, '--repo', repository, '--dir', directory, '--pattern', name, '--pattern', `${name}.sha256`]);
+        gh([
+            'release',
+            'download',
+            tag,
+            '--repo',
+            repository,
+            '--dir',
+            directory,
+            '--pattern',
+            name,
+            '--pattern',
+            `${name}.sha256`,
+        ]);
     } else {
         verifyArchive(directory, version);
-        gh(['release', 'create', tag, join(directory, name), join(directory, `${name}.sha256`), '--repo', repository, '--verify-tag', '--draft', '--title', tag, '--generate-notes']);
+        gh([
+            'release',
+            'create',
+            tag,
+            join(directory, name),
+            join(directory, `${name}.sha256`),
+            '--repo',
+            repository,
+            '--verify-tag',
+            '--draft',
+            '--title',
+            tag,
+            '--generate-notes',
+        ]);
     }
     try {
         const checksum = verifyArchive(directory, version);
@@ -50,8 +77,16 @@ function publishFormula(releaseVersion: string, checksum: string): void {
             console.log('Formula 已是该版本或更高版本，无需更新');
             return;
         }
-        const body = JSON.stringify({ message: `chore: 更新 Homebrew 至 ${releaseVersion}`, content: Buffer.from(next).toString('base64'), sha: current.sha, branch });
-        const result = spawnSync('gh', ['api', '--method', 'PUT', endpoint, '--input', '-'], { input: body, encoding: 'utf8' });
+        const body = JSON.stringify({
+            message: `chore: 更新 Homebrew 至 ${releaseVersion}`,
+            content: Buffer.from(next).toString('base64'),
+            sha: current.sha,
+            branch,
+        });
+        const result = spawnSync('gh', ['api', '--method', 'PUT', endpoint, '--input', '-'], {
+            input: body,
+            encoding: 'utf8',
+        });
         if (result.status === 0) {
             console.log(`Formula 已更新至 ${releaseVersion}`);
             return;
@@ -62,7 +97,8 @@ function publishFormula(releaseVersion: string, checksum: string): void {
 
 // 发布规则保持纯函数，供测试直接调用；导入模块不会读取项目文件或访问 GitHub。
 export function parseVersion(value: string): number[] {
-    if (value !== value.trim() || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) throw new Error(`版本必须为 x.y.z：${value}`);
+    if (value !== value.trim() || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value))
+        throw new Error(`版本必须为 x.y.z：${value}`);
     return value.split('.').map(Number);
 }
 

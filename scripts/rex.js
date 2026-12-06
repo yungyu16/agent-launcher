@@ -45,7 +45,13 @@ function windows() {
     const info = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(16, 0))); // excludeDesktopElements
     if (!Array.isArray(info)) throw new Error('无法读取 macOS 窗口列表');
     // 忽略 Rex 的菜单栏、标题条和小型面板，不依赖窗口标题或屏幕录制权限。
-    return info.filter((item) => item.kCGWindowOwnerPID === pid && item.kCGWindowLayer === 0 && item.kCGWindowBounds.Width > 64 && item.kCGWindowBounds.Height > 64);
+    return info.filter(
+        (item) =>
+            item.kCGWindowOwnerPID === pid &&
+            item.kCGWindowLayer === 0 &&
+            item.kCGWindowBounds.Width > 64 &&
+            item.kCGWindowBounds.Height > 64,
+    );
 }
 
 function activeWindow(sessionId) {
@@ -71,7 +77,13 @@ function isFullscreen(window) {
     for (let i = 0; i < Number(screens.count); i++) {
         const id = screens.objectAtIndex(i).deviceDescription.objectForKey('NSScreenNumber').unsignedIntValue;
         const { origin, size } = $.CGDisplayBounds(id);
-        if (bounds.X === origin.x && bounds.Y === origin.y && bounds.Width === size.width && bounds.Height === size.height) return true;
+        if (
+            bounds.X === origin.x &&
+            bounds.Y === origin.y &&
+            bounds.Width === size.width &&
+            bounds.Height === size.height
+        )
+            return true;
     }
     return false;
 }

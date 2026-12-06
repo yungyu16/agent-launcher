@@ -16,20 +16,21 @@ npm 只管理开发工具、依赖锁和构建任务；`private: true` 防止误
 
 ## 格式与注释
 
-TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 格式化，CI 使用 `format:check` 检查。格式规则统一引号、4 空格缩进和括号；行宽阈值保持较高，避免仅为列宽拆断日志、字符串和调用。两种终端的自动化脚本采用 JXA（JavaScript for Automation），用 `.js` 后缀，运行在 macOS 的 `osascript` 而不是 Node.js 中。
+TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 格式化，CI 使用 `format:check` 检查。使用 4 空格缩进；业务代码中的长条件和结构化参数按语义换行。两种终端的自动化脚本采用 JXA（JavaScript for Automation），用 `.js` 后缀，运行在 macOS 的 `osascript` 而不是 Node.js 中。
 
 注释重点解释会话生命周期、参数转义、环境传递和行为限制，不复述函数名或逐行解释赋值。改变相关行为时同步维护注释与 README。
 
 ## 代码结构
 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
-- `src/paths.ts`：CLI 命名 `alaunch` 与安装包根目录；配置、状态及资源定位共用该入口。
-- `src/iterm.ts`：iTerm2 原生模式的参数适配与脚本定位。
+- `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
-- `src/rex.ts`：定位项目的持久化 session/tab ID，缺失时用单次 Rex 请求提交 1～4 栏布局、创建项目 tab。
-- `src/rex-api.ts`：Rex CLI 查找、进程调用、环境隔离、超时及 JSON 响应校验。
-- `src/rex-state.ts`：XDG 状态目录、项目映射、pending 创建标记与启动锁；独占状态读写和锁的释放。
-- `src/rex-app.ts`：连接和选择 Mac app client；先显示目标分组，再选中项目 tab。没有原生窗口时打开 Rex，只对新开的首窗请求全屏。
+- `src/rex/launch.ts`：Rex 入口。等服务就绪，再核对存档和项目 ID，最后选中目标标签。只有项目无映射时才初始化布局。
+- `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
+- `src/rex/state.ts`：XDG 状态目录、项目映射、pending 标记与启动锁。
+- `src/rex/app.ts`：等待 Server 和本机客户端，通过 Rex 自己的动作选中标签。
+- `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前并等待全屏，不负责项目或存档的查找。
+- `package.json` 的 `imports`：源码与发布产物通过同样的包内路径查找版本信息和 JXA 脚本。
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
 - `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
 - `examples/config.toml`：完整的最小用户配置，不含个人命令。
@@ -60,9 +61,11 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
 3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
-5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab，关闭 tab 后重新新建。
+5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab。原 tab 不在时不自动重建或覆盖映射；确认需要重建并移走原映射后才创建。
 6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口（两者首次开窗都全屏）、已有窗口在后台/最小化/其他 Space（不改变全屏状态），以及多个原生窗口时切到正确标签；Remote Control 未开启或客户端选择不明确时给出错误。
 7. Rex 并发首次启动不重复创建 tab；创建结果不明时停止重试，置前失败后复用同一个 tab 而不重发命令。分别验证 PATH 中的 CLI 和应用内 CLI 路径；测试时使用独立状态目录，不删除其他任务的锁或映射。
+
+涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对存档身份、原 tab ID、布局和初始化命令计数；错误 Server 已占用本机 socket 时，确认拒绝、不创建且映射字节不变。
 
 验收报告区分 fake binary 自动测试、真实 Rex GUI/Agent 测试和机器 reboot 测试，并注明版本及未执行项。真实 Pi 恢复需核对 OSC 7577 和信任规则；关闭并重开应用的成功不代表机器 reboot 后恢复成功，也不据 Pi 的结果承诺 Codex 恢复。
 

@@ -11,18 +11,35 @@ const makeSession = (host, id, remote = false) => ({ id: () => `${host}/${id}`, 
 function windowFixture({ sessions = [], current = () => null } = {}) {
     const actions = [];
     let time = 0;
-    const app = { sessions: () => sessions, currentSession: () => current(time), show: (session) => actions.push(['show', session]), activate: () => actions.push(['activate']) };
+    const app = {
+        sessions: () => sessions,
+        currentSession: () => current(time),
+        show: (session) => actions.push(['show', session]),
+        activate: () => actions.push(['activate']),
+    };
     const bounds = { X: 20, Y: 50, Width: 900, Height: 700 };
     const run = runInNewContext(`${script}\nrun`, {
         Application(id) {
             assert.equal(id, bundleId);
             return app;
         },
-        ObjC: { import() {}, unwrap: (value) => value, deepUnwrap: (value) => value, castRefToObject: (value) => value },
+        ObjC: {
+            import() {},
+            unwrap: (value) => value,
+            deepUnwrap: (value) => value,
+            castRefToObject: (value) => value,
+        },
         $: {
             NSWorkspace: { sharedWorkspace: { frontmostApplication: { bundleIdentifier: bundleId } } },
-            NSRunningApplication: { runningApplicationsWithBundleIdentifier: () => ({ count: 1, objectAtIndex: () => ({ processIdentifier: 23 }) }) },
-            CGWindowListCopyWindowInfo: () => [{ kCGWindowOwnerPID: 23, kCGWindowBounds: bounds, kCGWindowLayer: 0, kCGWindowIsOnscreen: true }],
+            NSRunningApplication: {
+                runningApplicationsWithBundleIdentifier: () => ({
+                    count: 1,
+                    objectAtIndex: () => ({ processIdentifier: 23 }),
+                }),
+            },
+            CGWindowListCopyWindowInfo: () => [
+                { kCGWindowOwnerPID: 23, kCGWindowBounds: bounds, kCGWindowLayer: 0, kCGWindowIsOnscreen: true },
+            ],
             NSScreen: { screens: { count: 0 } },
             NSRunLoop: { currentRunLoop: { runUntilDate: () => (time += 1000) } },
             NSDate: { dateWithTimeIntervalSinceNow: () => 0 },

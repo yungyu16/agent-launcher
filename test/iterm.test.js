@@ -75,7 +75,17 @@ test('精确查找所有窗口的当前 session.path，复用时只选中窗口�
 test('已有窗口无匹配项目时，在第一个窗口创建默认 Profile 标签', () => {
     const { calls, run } = fixture([['/tmp/other'], []]);
     assert.equal(run([project, 'one']), 'created');
-    assert.deepEqual(calls, [['activate'], ['windows'], ['create tab', 0], ['write', '0:new', `cd '${project}' && clear`], ['delay', 0.3], ['write', '0:new', 'one'], ['select window', 0], ['select tab', '0:new'], ['activate']]);
+    assert.deepEqual(calls, [
+        ['activate'],
+        ['windows'],
+        ['create tab', 0],
+        ['write', '0:new', `cd '${project}' && clear`],
+        ['delay', 0.3],
+        ['write', '0:new', 'one'],
+        ['select window', 0],
+        ['select tab', '0:new'],
+        ['activate'],
+    ]);
 });
 
 const layouts = [

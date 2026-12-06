@@ -6,21 +6,27 @@ function run([projectDir, ...commands]) {
     // 创建标签和分屏前先激活应用，保留原生入口的前台初始化时序。
     iterm.activate();
     const windows = iterm.windows();
+    const existing = findTab(windows, projectDir);
+    const target = existing ?? createTab(iterm, windows[0], projectDir, commands);
+    showTab(iterm, target);
+    return existing ? 'reused' : 'created';
+}
+
+function findTab(windows, projectDir) {
     for (const window of windows) {
         for (const tab of window.tabs()) {
             if (tab.currentSession().variable({ named: 'session.path' }) === projectDir) {
-                focusTarget(iterm, window, tab);
-                return 'reused';
+                return { window, tab };
             }
         }
     }
+}
 
-    const firstWindow = windows[0];
-    const window = firstWindow ?? iterm.createWindowWithDefaultProfile();
-    const tab = firstWindow ? window.createTabWithDefaultProfile() : window.currentTab();
+function createTab(iterm, existingWindow, projectDir, commands) {
+    const window = existingWindow ?? iterm.createWindowWithDefaultProfile();
+    const tab = existingWindow ? window.createTabWithDefaultProfile() : window.currentTab();
     initializePanels(tab.currentSession(), projectDir, commands);
-    focusTarget(iterm, window, tab);
-    return 'created';
+    return { window, tab };
 }
 
 function initializePanels(firstSession, projectDir, commands) {
@@ -45,7 +51,7 @@ function initializePanels(firstSession, projectDir, commands) {
     }
 }
 
-function focusTarget(iterm, window, tab) {
+function showTab(iterm, { window, tab }) {
     window.select();
     tab.select();
     iterm.activate();

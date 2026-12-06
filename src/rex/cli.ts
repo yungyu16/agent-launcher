@@ -2,17 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { isValidId } from './validate.ts';
 
 export type Json = Record<string, unknown>;
 
 export interface RexCli {
     execute(args: string[], timeout?: number): string;
     query(args: string[], timeout?: number): Json;
-    call(method: string, args: Json): Json;
+    call(method: string, args: Json, timeout?: number): Json;
 }
 
 export const requestTimeout = 5000;
+
+export class RexServerUnavailableError extends Error {}
+export class RexRequestTimeoutError extends Error {}
 
 function findRex(): string {
     const candidates = [
@@ -40,7 +42,10 @@ function object(value: unknown, context: string): Json {
 }
 
 export function id(value: unknown, context: string): string {
-    if (!isValidId(value)) throw new Error(`Rex ${context} 缺少有效 ID`);
+    // Rex ID 会作为 CLI 参数使用，不能含空白、控制字符或前导连字符。
+    if (typeof value !== 'string' || !value || /[\x00-\x20\x7f]/.test(value) || value.startsWith('-')) {
+        throw new Error(`Rex ${context} 缺少有效 ID`);
+    }
     return value;
 }
 
@@ -64,13 +69,33 @@ function parseResponse(raw: string, context: string, uncertainty = ''): Json {
 export function createRexCli(project: string, binary = findRex()): RexCli {
     const environment = { ...process.env };
     // 调用可能来自任意 Rex pane；一律显式定位本机项目，避免继承焦点/远端上下文。
-    for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_CLIENT', 'REX_SERVER']) delete environment[key];
+    for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_CLIENT', 'REX_SERVER', 'REX_RUNTIME_DIR'])
+        delete environment[key];
 
     function execute(args: string[], timeout = requestTimeout): string {
-        const result = spawnSync(binary, ['--timeout', `${timeout}ms`, ...args], { cwd: project, env: environment, encoding: 'utf8', timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
-        if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') throw new Error(`Rex 请求超时：${args.slice(0, 2).join(' ')}；操作可能已生效，请先检查 Rex，启动器不会重发`);
+        const result = spawnSync(binary, ['--timeout', `${timeout}ms`, '--autostart=false', ...args], {
+            cwd: project,
+            env: environment,
+            encoding: 'utf8',
+            timeout,
+            killSignal: 'SIGKILL',
+            maxBuffer: 8 * 1024 * 1024,
+        });
+        if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
+            throw new RexRequestTimeoutError(
+                `Rex 请求超时：${args.slice(0, 2).join(' ')}；操作可能已生效，请先检查 Rex，启动器不会重发`,
+            );
         if (result.error) throw result.error;
-        if (result.status !== 0) throw new Error(`Rex ${args.slice(0, 2).join(' ')} 失败：${result.stderr.trim() || result.stdout.trim() || `退出码 ${result.status}`}`);
+        if (result.status !== 0) {
+            const stderr = result.stderr.trim();
+            const message = `Rex ${args.slice(0, 2).join(' ')} 失败：${stderr || result.stdout.trim() || `退出码 ${result.status}`}`;
+            if (
+                result.status === 4 &&
+                /^Error: no Rex server is running at [^\r\n]+, and autostart is disabled$/.test(stderr)
+            )
+                throw new RexServerUnavailableError(message);
+            throw new Error(message);
+        }
         return result.stdout;
     }
 
@@ -78,8 +103,12 @@ export function createRexCli(project: string, binary = findRex()): RexCli {
         return parseResponse(execute([...args, '--json'], timeout), args.slice(0, 2).join(' '));
     }
 
-    function call(method: string, args: Json): Json {
-        return parseResponse(execute(['api', 'call', method, JSON.stringify(args)]), method, '；操作可能已生效，请先检查 Rex 实际状态');
+    function call(method: string, args: Json, timeout?: number): Json {
+        return parseResponse(
+            execute(['api', 'call', method, JSON.stringify(args)], timeout),
+            method,
+            '；操作可能已生效，请先检查 Rex 实际状态',
+        );
     }
 
     return { execute, query, call };

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { configPath, loadConfig, type LaunchConfig } from './config.ts';
-import { launchIterm } from './iterm.ts';
-import { packageRoot } from './paths.ts';
-import { launchRex } from './rex.ts';
+import { launchIterm } from './iterm/launch.ts';
+import { launchRex } from './rex/launch.ts';
+import manifest from '#package' with { type: 'json' };
 
 const help = `按项目目录打开或复用终端工作空间。
 
@@ -33,8 +33,9 @@ function projectDirectory(path: string): string {
     return project;
 }
 
-function parseRequest(args: string[]): (LaunchConfig & { project: string }) | undefined {
-    if (process.versions.node.split('.')[0] !== '24') throw new Error(`需要 Node.js 24，当前为 ${process.version}；请通过 nvm 或 mise 切换`);
+export function parseRequest(args: string[]): (LaunchConfig & { project: string }) | undefined {
+    if (process.versions.node.split('.')[0] !== '24')
+        throw new Error(`需要 Node.js 24，当前为 ${process.version}；请通过 nvm 或 mise 切换`);
     const { values, positionals } = parseArgs({
         args,
         options: {
@@ -50,7 +51,7 @@ function parseRequest(args: string[]): (LaunchConfig & { project: string }) | un
         return;
     }
     if (values.version) {
-        console.log(JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).version);
+        console.log(manifest.version);
         return;
     }
     const [first, ...rest] = positionals;
@@ -63,13 +64,19 @@ function parseRequest(args: string[]): (LaunchConfig & { project: string }) | un
     return { project, ...loadConfig(path, mode) };
 }
 
-try {
-    const request = parseRequest(process.argv.slice(2));
-    if (request) {
-        if (process.platform !== 'darwin') throw new Error('仅支持 macOS');
-        process.exitCode = request.mode === 'iterm' ? launchIterm(request.project, request.config) : await launchRex(request.project, request.config);
+if (import.meta.main) {
+    try {
+        const request = parseRequest(process.argv.slice(2));
+        if (request) {
+            if (process.platform !== 'darwin') throw new Error('仅支持 macOS');
+            const result =
+                request.mode === 'iterm'
+                    ? launchIterm(request.project, request.config)
+                    : launchRex(request.project, request.config);
+            process.exitCode = await result;
+        }
+    } catch (error) {
+        console.error(`错误: ${error instanceof Error ? error.message : String(error)}`);
+        process.exitCode = 1;
     }
-} catch (error) {
-    console.error(`错误: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
 }

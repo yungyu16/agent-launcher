@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parse } from 'smol-toml';
-import { configFileName } from './paths.ts';
-import { isValidName } from './validate.ts';
 
 export type Mode = 'iterm' | 'rex';
 
@@ -19,10 +17,15 @@ export interface RexConfig {
 
 export type LaunchConfig = { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig };
 
+// 配置名称和命令都允许内部空格，但不能包含控制字符。
+export function isValidName(value: unknown): value is string {
+    return typeof value === 'string' && value.trim() !== '' && !/[\x00-\x1f\x7f]/.test(value);
+}
+
 export function configPath(env: NodeJS.ProcessEnv = process.env, home = homedir()) {
     const root = env.XDG_CONFIG_HOME || join(home, '.config');
     if (!isAbsolute(root)) throw new Error('XDG_CONFIG_HOME 必须是绝对路径');
-    return join(root, configFileName);
+    return join(root, 'alaunch.toml');
 }
 
 export function validateConfig(data: Record<string, unknown>, explicitMode?: Mode): LaunchConfig {
@@ -43,7 +46,8 @@ export function validateConfig(data: Record<string, unknown>, explicitMode?: Mod
         const session = values.session ?? 'Projects';
         if (!isValidName(session)) throw new Error('[rex].session 必须是非空且无控制字符的名称');
         const client = values.client;
-        if (client !== undefined && !isValidName(client)) throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
+        if (client !== undefined && !isValidName(client))
+            throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
         return { mode, config: { commands, session, ...(client === undefined ? {} : { client }) } };
     }
     return { mode, config: { commands } };

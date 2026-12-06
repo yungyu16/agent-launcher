@@ -6,7 +6,13 @@ import { dirname, join, resolve } from 'node:path';
 
 // 发布归档的内容清单：运行必需与说明文档分开列出，避免打包时漏文件或多带内容。
 // 运行必需：CLI 编译产物、两个 JXA 脚本、唯一运行依赖 smol-toml 与版本信息。
-const runtimeFiles = ['dist/src', 'scripts/iterm.js', 'scripts/rex.js', 'node_modules/smol-toml', 'package.json'] as const;
+const runtimeFiles = [
+    'dist/src',
+    'scripts/iterm.js',
+    'scripts/rex.js',
+    'node_modules/smol-toml',
+    'package.json',
+] as const;
 const docFiles = ['examples', 'LICENSE', 'README.md', 'CONTRIBUTING.md'] as const;
 const archiveEntry = 'dist/src/bin.js';
 
@@ -34,7 +40,8 @@ export function verifyArchive(directory: string, version: string): string {
     const archive = resolve(directory, filename);
     const checksum = verifyChecksum(readFileSync(archive), readFileSync(`${archive}.sha256`, 'utf8'), filename);
     const entries = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n');
-    if (entries.some((entry) => !entry.startsWith(`${name}/`) || entry.split('/').includes('..'))) throw new Error('归档包含预期目录外的路径');
+    if (entries.some((entry) => !entry.startsWith(`${name}/`) || entry.split('/').includes('..')))
+        throw new Error('归档包含预期目录外的路径');
 
     const unpack = mkdtempSync(join(tmpdir(), 'agent-launcher-archive-check-'));
     try {
@@ -52,7 +59,10 @@ export function verifyArchive(directory: string, version: string): string {
         execFileSync(process.execPath, [cli, '--help'], { cwd: unpack });
         const invalid = join(unpack, 'invalid.toml');
         writeFileSync(invalid, '[iterm]\ncommands = []\n');
-        const failed = spawnSync(process.execPath, [cli, 'iterm', '--config', invalid], { cwd: unpack, encoding: 'utf8' });
+        const failed = spawnSync(process.execPath, [cli, 'iterm', '--config', invalid], {
+            cwd: unpack,
+            encoding: 'utf8',
+        });
         if (failed.status !== 1 || !failed.stderr.includes('iterm')) throw new Error('归档配置校验失败');
     } finally {
         rmSync(unpack, { recursive: true, force: true });
@@ -63,7 +73,8 @@ export function verifyArchive(directory: string, version: string): string {
 // 校验文件同时确认字节、文件名与摘要格式，防止下载后错配。
 export function verifyChecksum(archive: Uint8Array, checksumFile: string, filename: string): string {
     const expected = checksumFile.trim().split(/\s+/);
-    if (expected.length !== 2 || expected[1] !== filename || !/^[a-f0-9]{64}$/.test(expected[0])) throw new Error('校验文件格式或归档名称不正确');
+    if (expected.length !== 2 || expected[1] !== filename || !/^[a-f0-9]{64}$/.test(expected[0]))
+        throw new Error('校验文件格式或归档名称不正确');
     const actual = createHash('sha256').update(archive).digest('hex');
     if (actual !== expected[0]) throw new Error('发布归档 SHA-256 不匹配');
     return actual;
