@@ -25,7 +25,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
 - `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
-- `src/rex/launch.ts`：Rex 入口。等服务就绪，再核对存档和项目 ID，最后选中目标标签。只有项目无映射时才初始化布局。
+- `src/rex/launch.ts`：Rex 入口。等服务就绪，再核对存档和项目 ID，最后选中目标标签。首次打开或在原工作区关闭项目标签后，才初始化布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
 - `src/rex/state.ts`：XDG 状态目录、项目映射、pending 标记与启动锁。
 - `src/rex/app.ts`：等待 Server 和本机客户端，通过 Rex 自己的动作选中标签。
@@ -61,7 +61,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
 3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
-5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab。原 tab 不在时不自动重建或覆盖映射；确认需要重建并移走原映射后才创建。
+5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab。在原工作区关闭 tab 后能重建；连到不同工作区时不创建、不改项目映射。
 6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口（两者首次开窗都全屏）、已有窗口在后台/最小化/其他 Space（不改变全屏状态），以及多个原生窗口时切到正确标签；Remote Control 未开启或客户端选择不明确时给出错误。
 7. Rex 并发首次启动不重复创建 tab；创建结果不明时停止重试，置前失败后复用同一个 tab 而不重发命令。分别验证 PATH 中的 CLI 和应用内 CLI 路径；测试时使用独立状态目录，不删除其他任务的锁或映射。
 

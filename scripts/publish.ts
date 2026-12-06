@@ -12,53 +12,55 @@ function publish(version: string): void {
     const repository = process.env.GITHUB_REPOSITORY ?? '';
     validateTag(tag, version);
     if (!repository) throw new Error('缺少 GITHUB_REPOSITORY');
+    const output = process.env.GITHUB_OUTPUT;
+    if (!output) throw new Error('缺少 GITHUB_OUTPUT');
+
     const name = `agent-launcher-${version}.tar.gz`;
     const probe = spawnSync('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft'], {
         encoding: 'utf8',
     });
-    let directory = '.release';
-    let draft = true;
-    if (probe.status === 0) {
-        // 重试使用远端原资产；不使用本次重新打包的字节覆盖同版本文件。
-        draft = JSON.parse(probe.stdout).isDraft;
-        directory = mkdtempSync(join(tmpdir(), 'agent-launcher-existing-release-'));
-        gh([
-            'release',
-            'download',
-            tag,
-            '--repo',
-            repository,
-            '--dir',
-            directory,
-            '--pattern',
-            name,
-            '--pattern',
-            `${name}.sha256`,
-        ]);
-    } else {
-        verifyArchive(directory, version);
-        gh([
-            'release',
-            'create',
-            tag,
-            join(directory, name),
-            join(directory, `${name}.sha256`),
-            '--repo',
-            repository,
-            '--verify-tag',
-            '--draft',
-            '--title',
-            tag,
-            '--generate-notes',
-        ]);
-    }
+    const exists = probe.status === 0;
+    const draft = !exists || JSON.parse(probe.stdout).isDraft;
+    const directory = exists ? mkdtempSync(join(tmpdir(), 'agent-launcher-existing-release-')) : '.release';
+
     try {
+        if (exists) {
+            // 重试使用远端原资产；不重新上传同版本文件。
+            gh([
+                'release',
+                'download',
+                tag,
+                '--repo',
+                repository,
+                '--dir',
+                directory,
+                '--pattern',
+                name,
+                '--pattern',
+                `${name}.sha256`,
+            ]);
+        }
         const checksum = verifyArchive(directory, version);
+        if (!exists) {
+            gh([
+                'release',
+                'create',
+                tag,
+                join(directory, name),
+                join(directory, `${name}.sha256`),
+                '--repo',
+                repository,
+                '--verify-tag',
+                '--draft',
+                '--title',
+                tag,
+                '--generate-notes',
+            ]);
+        }
         if (draft) gh(['release', 'edit', tag, '--repo', repository, '--draft=false']);
-        if (!process.env.GITHUB_OUTPUT) throw new Error('缺少 GITHUB_OUTPUT');
-        appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nchecksum=${checksum}\n`);
+        appendFileSync(output, `version=${version}\nchecksum=${checksum}\n`);
     } finally {
-        if (directory !== '.release') rmSync(directory, { recursive: true, force: true });
+        if (exists) rmSync(directory, { recursive: true, force: true });
     }
 }
 

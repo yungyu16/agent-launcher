@@ -10,12 +10,11 @@ export interface RexProjectState {
     session: string;
     sessionId: string;
     windowId: string;
-    hostId?: string; // Rex 存档身份，进程重启不改变；旧记录须精确命中后才可补写。
+    hostId?: string; // Rex 工作区身份，进程重启不改变；早期记录只有分组和标签 ID。
 }
 
 // 编排层可见的状态能力：读上次归属、标记创建意图、落盘归属。
 export interface RexState {
-    file: string;
     previous: RexProjectState | undefined;
     beginCreation(hostId: string, sessionId?: string): void;
     save(record: RexProjectState & { hostId: string }): void;
@@ -110,7 +109,6 @@ export async function withRexState<T>(project: string, operation: (state: RexSta
         const text = readFile(file);
         const loaded = text === undefined ? undefined : parseProjectState(text, project, file);
         return await operation({
-            file,
             previous: loaded?.rex,
             beginCreation(hostId, sessionId) {
                 writeFileSync(

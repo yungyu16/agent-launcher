@@ -7,7 +7,6 @@ import {
     readdirSync,
     readFileSync,
     realpathSync,
-    renameSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -94,7 +93,7 @@ const windows = {
     },
 };
 try {
-    const value = await launchRex(project, config, { binary: options.binary, windows });
+    const value = await launchRex(project, config, { windows });
     console.log(JSON.stringify({ok: true, value}));
 } catch (error) {
     console.log(JSON.stringify({ok: false, message: error.message, code: error.code}));
@@ -119,17 +118,13 @@ try {
         remaining() {
             return JSON.parse(readFileSync(responses, 'utf8'));
         },
-        invoke(project, config, options) {
+        invoke(project, config, options = {}) {
             const started = performance.now();
             const result = spawnSync(process.execPath, [runner], {
                 encoding: 'utf8',
                 env: {
                     ...env,
-                    REX_TEST_INPUT: JSON.stringify([
-                        realpathSync(project),
-                        config,
-                        { binary: join(binaryDir, 'rex'), ...options },
-                    ]),
+                    REX_TEST_INPUT: JSON.stringify([realpathSync(project), config, options]),
                 },
                 timeout: 10000,
                 killSignal: 'SIGKILL',
@@ -383,19 +378,41 @@ test('Rex 240 字节编码状态文件名可正常落盘并读回', () => {
     });
 });
 
-test('Rex 原分组的 tab 列表为空时保留映射，不初始化或切换全屏', () => {
-    fixture((f) => {
-        const file = seed(f, f.dir, { hostId });
-        const original = readFileSync(file, 'utf8');
-        f.respond(replies({ sessions: [session], windows: [], select: false }));
-        failed(f.invoke(f.dir, config, { openRequested: true }), /尚未找到原项目标签/);
-        assert.deepEqual(f.calls().map(command), ['api call server.status', 'client ls', 'ls', 'window ls']);
-        assert.deepEqual(f.windowCalls(), [{ phase: 'launch', cliCalls: 0 }]);
-        assert.equal(readFileSync(file, 'utf8'), original);
-        assert.equal(existsSync(`${file}.pending`), false);
-        assert.equal(f.remaining().length, 0);
+for (const recordHost of [hostId, undefined]) {
+    test(`Rex 同一分组中关闭项目 tab 后，直接创建并只初始化一次（${recordHost ? '已记录工作区' : '原分组仍在'}）`, () => {
+        fixture((f) => {
+            const file = seed(f, f.dir, { hostId: recordHost, windowId: 'closed-window' });
+            // 原分组改名也不影响定位，更不需要再建一个同名分组。
+            f.respond(replies({ sessions: [{ ...session, label: 'renamed' }], windows: [], create: 'window' }));
+            const first = f.invoke(f.dir, config);
+            succeeded(first);
+            assert.match(first.stdout, /^created$/m);
+            const calls = f.calls();
+            assert.deepEqual(calls.map(command), [
+                'api call server.status',
+                'client ls',
+                'ls',
+                'window ls',
+                'api call session.new_window',
+                'do',
+            ]);
+            assertSelection(calls);
+            assert.equal(existsSync(`${file}.pending`), false);
+            assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).rex, {
+                session: config.session,
+                sessionId: session.session_id,
+                windowId: window.window_id,
+                hostId,
+            });
+            f.respond(replies({ sessions: [session], windows: [window] }));
+            const second = f.invoke(f.dir, config);
+            succeeded(second);
+            assert.match(second.stdout, /^reused$/m);
+            noLayout(f.calls().slice(calls.length));
+            assert.equal(f.remaining().length, 0);
+        });
     });
-});
+}
 
 test('Rex 复用按持久化 ID：重命名 session/tab 和手动 panes 后不重新初始化', () => {
     fixture((f) => {
@@ -561,20 +578,15 @@ test('Rex 已有分组、项目无映射时创建标签，不查询标签列表'
     });
 });
 
-test('Rex 找不到旧分组时不按同名分组接管项目，备份移走原映射后才允许重建', () => {
+test('Rex 旧记录没有工作区身份、原分组不在时，不向同名分组新建标签', () => {
     fixture((f) => {
         const file = seed(f, f.dir, { sessionId: 'old-session' });
         const original = readFileSync(file, 'utf8');
         f.respond(replies({ sessions: [session], select: false }));
-        failed(f.invoke(f.dir, config), /尚未找到原项目标签/);
+        failed(f.invoke(f.dir, config), /找不到此项目原来的分组/);
         assert.equal(readFileSync(file, 'utf8'), original);
         noLayout(f.calls());
         assert.equal(existsSync(`${file}.pending`), false);
-        renameSync(file, `${file}.backup`);
-        f.respond(replies({ sessions: [session], create: 'window' }));
-        succeeded(f.invoke(f.dir, config));
-        assert.equal(JSON.parse(readFileSync(file, 'utf8')).rex.windowId, window.window_id);
-        assert.equal(readFileSync(`${file}.backup`, 'utf8'), original);
     });
 });
 
@@ -759,7 +771,7 @@ for (const [name, status, expected] of [
 }
 
 for (const [name, record, expected] of [
-    ['返回不同存档', { hostId: 'host-other' }, /不是 .* 绑定的存档/],
+    ['返回不同工作区', { hostId: 'host-other' }, /不是此项目原来的工作区/],
     ['已绑定项目修改分组配置', { session: 'Old Projects' }, /与当前配置 Projects 不一致/],
 ]) {
     test(`Rex ${name}时不查询项目或覆盖映射`, () => {
@@ -987,15 +999,23 @@ for (const [count, expectedLayout] of [
     });
 }
 
-test('Rex 分组尚未恢复且列表为空时，不新建分组或覆盖映射', () => {
+test('Rex 同一个工作区关闭了整个原分组时，重新创建分组及首个项目标签', () => {
     fixture((f) => {
-        const file = seed(f, f.dir, { hostId });
-        const original = readFileSync(file, 'utf8');
-        f.respond(replies({ select: false }));
-        failed(f.invoke(f.dir, config), /尚未找到原项目标签/);
-        assert.deepEqual(f.calls().map(command), ['api call server.status', 'client ls', 'ls']);
-        assert.equal(readFileSync(file, 'utf8'), original);
+        const file = seed(f, f.dir, { hostId, sessionId: 'closed-session' });
+        f.respond(replies({ create: 'session' }));
+        const result = f.invoke(f.dir, config);
+        succeeded(result);
+        assert.match(result.stdout, /^created$/m);
+        assert.deepEqual(f.calls().map(command), [
+            'api call server.status',
+            'client ls',
+            'ls',
+            'api call session.create',
+            'do',
+        ]);
+        assert.equal(JSON.parse(readFileSync(file, 'utf8')).rex.sessionId, session.session_id);
         assert.equal(existsSync(`${file}.pending`), false);
+        assertSelection(f.calls());
     });
 });
 

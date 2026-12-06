@@ -66,7 +66,8 @@ function parseResponse(raw: string, context: string, uncertainty = ''): Json {
     return result;
 }
 
-export function createRexCli(project: string, binary = findRex()): RexCli {
+export function createRexCli(project: string): RexCli {
+    const binary = findRex();
     const environment = { ...process.env };
     // 调用可能来自任意 Rex pane；一律显式定位本机项目，避免继承焦点/远端上下文。
     for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_CLIENT', 'REX_SERVER', 'REX_RUNTIME_DIR'])
