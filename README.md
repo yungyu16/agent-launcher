@@ -120,23 +120,14 @@ alaunch --version
 
 ## 会话与运行边界
 
-- **原生模式**：在 iTerm2 的窗口中按各标签当前 pane 的 `session.path` 查找项目。未找到时在已有窗口中创建标签；没有窗口时使用新窗口自带的第一个标签。面板内部切换目录可能影响复用；关闭 tab 后不负责恢复进程。
-- 两种模式分别管理各自应用中的 tab，不互相接管。
-- **Rex 模式**：在配置指定的固定 session 中，每个真实项目目录对应一个 window（在 Mac app 中显示为 tab）。启动器持久记录 session/window ID，tab 改名和面板内 `cd` 不影响复用。用户可自由拆分、关闭或调整 pane；再次启动不会还原布局。关掉项目 tab 后，下次启动会在同一个工作区重新创建。
-- Rex.app 负责启动本机 Server；`alaunch` 启动应用时不会传递调用终端的 Rex/XDG 目录覆盖，查询用的 Rex CLI 也不允许自动启动 Server。首次打开项目或项目 tab 已关闭时，一次提交完整分屏及 `commands`。已创建的标签不重新发送命令；创建结果不明时保留 pending。
-- Rex 没有 macOS 窗口时才请求开窗（即使 Rex.app 进程还在）。先让 Rex.app 显示目标分组并置前，再用所选 Mac app client 的 `session.select` 选中具体项目标签。本次新开的首个窗口才进入全屏；已经有窗口时，新建或复用项目标签都不改变其全屏状态。置前或首窗全屏失败时会明确报错，已保存的映射仍可复用。多个 Mac app client 同时在线时，用 `[rex].client` 明确选择；等待重连的旧连接不会被选中。启动器不自动修改 Remote Control、键位或其他 Rex 配置。
+两种模式都按 pane 的当前工作目录查找项目，不保存项目到 tab 的映射。先查每个 tab 最后获得焦点的 pane（无焦点时查第一栏）；这一轮没有命中，再查其他 pane。命中时切到对应 tab 和 pane。同一优先级有多个 tab 命中会报错，不猜也不新建。
 
-### Rex 状态与恢复边界
+- **iTerm2** 在已有窗口中查找。没有匹配时，在已有窗口创建标签；没有窗口时使用新窗口的第一个标签。
+- **Rex** 只在 `[rex].session` 指定的分组里找本机终端 pane。Rex.app 负责启动 Server，`alaunch` 用 Rex 自己的身份记录确认当前工作区；CLI 不另开 Server。
+- 改 tab 名不影响复用；所有 pane 的工作目录都离开项目后，启动器就不再把该 tab 当作项目标签。关闭 tab 后，下次运行会新建。一次调用只发一次创建请求，不自动重试。
+- Rex 初建时先开交互式登录 zsh，再运行配置命令。停止前台命令会回到 shell；退出 shell 才结束 pane。只有首次打开 macOS 窗口时才请求全屏，已有窗口不改变全屏状态。置前失败不会再次执行初始化。
 
-Rex 项目元数据统一保存在 `$XDG_STATE_HOME/alaunch/`，未设置 `XDG_STATE_HOME` 时使用 `~/.local/state/alaunch/`。每个真实项目路径对应一个平铺的 JSON 文件；文件名对真实路径进行百分号编码，内容同时保留原始路径以校验归属。文件顶层的 `rex` 对象保存配置中的分组名、Rex 存档身份以及 session/tab ID。软链接会解析为同一真实路径，因此复用同一份 JSON。
-
-连到不同的 Rex 工作区或配置分组变化时，启动器会报错，不会创建同名标签或覆盖项目记录。
-
-同一状态目录使用全局 `launch.lock` 目录串行保护首次创建，避免并发启动重复创建 tab。异常退出后若锁遗留，先确认没有启动器进程仍在运行，再手工删除该锁目录；不要在启动器运行时删除锁。
-
-Rex 创建请求在发送前会留下 `.json.pending` 标记，成功保存标签映射后移除。若创建超时或返回值无法确认，后续调用会停止，避免重复创建标签或启动命令。请先在 Rex 检查实际结果：如果标签已创建且要保留，补回正确映射后删除对应的 pending 标记；如果要重试，先确认没有遗留标签（或关闭本次产生的标签），再删除标记。保存映射后若只在置前阶段失败，下次会复用已创建的标签。
-
-映射只负责定位 Rex 工作空间，不保存 Agent 对话或进程。Pi 的恢复由 Rex 的 OSC 7577 上报机制和信任规则负责，Pi 1.8 已支持；是否恢复仍取决于 Rex/Pi 的配置和运行状态。Rex 官方恢复文档目前仍将 Codex 列为未上报恢复信息，不能据此承诺 Codex 对话恢复。真实应用退出后的恢复与机器重启后的恢复须分别验证。
+布局、进程和 Agent 对话的恢复由终端和 Agent 负责，`alaunch` 不管理。Rex 的 Pi 恢复取决于 OSC 7577 上报与信任规则，不能以 Pi 的结果推断其他 Agent 的对话恢复。
 
 如需接近 iTerm2 的 Tab 切换习惯，可自行将 Rex 的 `client.tab.next`、`client.tab.previous` 动作绑定到习惯的快捷键；字体也由 Rex 自身配置。启动器不代为修改这些设置。
 
@@ -148,6 +139,6 @@ brew upgrade yungyu16/agent-launcher/agent-launcher
 brew uninstall agent-launcher
 ```
 
-升级和卸载不修改 XDG 配置或 Rex 状态映射。
+升级和卸载不修改个人配置或终端状态。
 
 维护者推送与版本号一致的 `vX.Y.Z` tag 后，GitHub Actions 自动验证、发布 Release 并更新 Homebrew Formula。开发、测试、交互验收和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。本项目采用 [MIT License](LICENSE)，归档内 TOML 解析器保留自身许可证。

@@ -1,108 +1,114 @@
 import { basename } from 'node:path';
 import type { RexConfig } from '../config.ts';
-import { createRexCli, id, list, type RexCli } from './cli.ts';
+import { createRexCli, id, list, type Json, type RexCli } from './cli.ts';
 import { connectRexApp } from './app.ts';
-import { withRexState, type RexState } from './state.ts';
 import type { RexWindowControl } from './window.ts';
 
 interface Options {
     windows?: RexWindowControl;
 }
 
-// Rex 自己恢复布局和进程。启动器先确认数据域，再复用或创建项目，最后才交给 GUI 展示。
+// 跟 iTerm 一样，每次直接查当前工作区；布局和进程由终端自己管理。
 export async function launchRex(project: string, config: RexConfig, options: Options = {}): Promise<number> {
-    return withRexState(project, async (state) => {
-        const cli = createRexCli(project);
-        const app = await connectRexApp(cli, config.client, options.windows);
-        const target = locateTab(cli, state, config, project, app.hostId);
-        app.showTab(target.sessionId, target.windowId);
-        console.log(target.reused ? 'reused' : 'created');
-        return 0;
-    });
-}
-
-interface TabTarget {
-    sessionId: string;
-    windowId: string;
-    reused: boolean;
-}
-
-function locateTab(cli: RexCli, state: RexState, config: RexConfig, project: string, hostId: string): TabTarget {
-    const previous = state.previous;
-    if (previous?.hostId && previous.hostId !== hostId) {
-        throw new Error('当前 Rex 不是此项目原来的工作区，未新建标签');
-    }
-    if (previous && previous.session !== config.session) {
-        throw new Error(`此项目原来在 Rex 分组 ${previous.session} 中，与当前配置 ${config.session} 不一致`);
+    const cli = createRexCli(project);
+    const app = await connectRexApp(cli, config.client, options.windows);
+    const sessionId = findSession(cli, config.session);
+    if (sessionId !== undefined) {
+        const existing = findTab(cli, sessionId, project, app.hostId);
+        if (existing) {
+            app.showTab(sessionId, existing.windowId, existing.focusBlockId);
+            console.log('reused');
+            return 0;
+        }
     }
 
-    const sessions = listSessions(cli);
-    const original = sessions.find(({ sessionId }) => sessionId === previous?.sessionId);
-    if (previous && original && hasTab(cli, original.sessionId, previous.windowId)) {
-        if (!previous.hostId) state.save({ ...previous, hostId });
-        return { sessionId: original.sessionId, windowId: previous.windowId, reused: true };
-    }
-
-    // 旧记录没存 hostId 时，原分组 ID 是确认同一工作区的唯一依据；同名分组不能替代它。
-    if (previous && !previous.hostId && !original) {
-        throw new Error('当前 Rex 中找不到此项目原来的分组，未新建标签');
-    }
-    const sessionId = original?.sessionId ?? findSession(sessions, config.session);
-    const created = createTab(cli, state, sessionId, config, project, hostId);
-    return { ...created, reused: false };
+    const target = createTab(cli, sessionId, config, project);
+    app.showTab(target.sessionId, target.windowId);
+    console.log('created');
+    return 0;
 }
 
-function listSessions(cli: RexCli): { sessionId: string; label: unknown }[] {
-    return list(cli.query(['ls']).sessions, 'ls').map((item) => ({
-        sessionId: id(item.session_id, 'ls session'),
-        label: item.label,
-    }));
-}
-
-// 优先沿用原分组；原分组已关闭时，才按配置名重新定位。
-function findSession(sessions: ReturnType<typeof listSessions>, label: string): string | undefined {
-    const byLabel = sessions.filter((item) => {
+function findSession(cli: RexCli, label: string): string | undefined {
+    const sessions = list(cli.query(['ls']).sessions, 'ls').map((item) => {
         if (typeof item.label !== 'string') throw new Error('Rex ls 缺少有效分组标签');
-        return item.label === label;
+        return { sessionId: id(item.session_id, 'ls session'), label: item.label };
     });
-    if (byLabel.length > 1) throw new Error(`存在多个名为 ${label} 的 Rex 分组，请更换 [rex].session 或整理重名分组`);
-    return byLabel[0]?.sessionId;
+    const matches = sessions.filter((session) => session.label === label);
+    if (matches.length > 1) throw new Error(`存在多个名为 ${label} 的 Rex 分组，请整理重名分组`);
+    return matches[0]?.sessionId;
 }
 
-// window ls 列的是 session 内的逻辑 tab；只有匹配旧 session 时才需要核对持久化 tab。
-function hasTab(cli: RexCli, sessionId: string, windowId: string): boolean {
-    const result = cli.query(['window', 'ls', '-s', sessionId]);
-    if (id(result.session_id, 'window ls session') !== sessionId) {
-        throw new Error('Rex window ls 返回了不同的 session');
+function readTabs(cli: RexCli, sessionId: string, hostId: string) {
+    const view = cli.call('session.view', { session_id: sessionId });
+    if (id(view.session_id, 'session.view session') !== sessionId) {
+        throw new Error('Rex session.view 返回了不同的分组');
     }
-    const windowIds = list(result.windows, 'window ls').map((item) => id(item.window_id, 'window ls window'));
-    return windowIds.includes(windowId);
+
+    return list(view.windows ?? [], 'session.view windows').map((window) => {
+        const windowId = id(window.window_id, 'window');
+        // Rex 按层和布局顺序列出 pane；没有焦点的 tab 取布局里的第一个。
+        const blocks = list(window.layers ?? [], 'window layers')
+            .flatMap((layer) => list(layer.blocks ?? [], 'layer blocks'))
+            .map((block) => ({
+                blockId: id(block.block_id, 'pane'),
+                creatorName: block.creator_name,
+                hostId: block.host_id,
+            }));
+        const focusedId = blocks.find((block) => block.blockId === window.focused_block_id)?.blockId;
+        const preferredId = focusedId ?? blocks[0]?.blockId;
+        const local = blocks.filter(
+            (block) => block.creatorName === 'com.superlogical.terminal' && block.hostId === hostId,
+        );
+        const priority = local.filter((block) => block.blockId === preferredId).map((block) => block.blockId);
+        const remaining = local.filter((block) => block.blockId !== preferredId).map((block) => block.blockId);
+        return { windowId, focusedId, priority, remaining };
+    });
 }
 
-// 单个请求创建完整布局。仅凭该请求返回的确定 ID 保存归属；超时或坏响应保留 pending，不重发。
+function paneIsInProject(cli: RexCli, sessionId: string, blockId: string, project: string): boolean {
+    const info = cli.callBlock('process', sessionId, blockId);
+    const foreground = info.foreground;
+    if (foreground == null) return false;
+    if (typeof foreground !== 'object' || Array.isArray(foreground)) {
+        throw new Error('Rex 返回了无效的 pane 前台进程信息');
+    }
+    return (foreground as Json).cwd === project;
+}
+
+function findTab(cli: RexCli, sessionId: string, project: string, hostId: string) {
+    const tabs = readTabs(cli, sessionId, hostId);
+    // 先比较所有 tab 的优先 pane。只有这一层没有命中，才查看其它栏。
+    for (const tier of ['priority', 'remaining'] as const) {
+        let match: { windowId: string; focusBlockId?: string } | undefined;
+        for (const tab of tabs) {
+            const blockId = tab[tier].find((paneId) => paneIsInProject(cli, sessionId, paneId, project));
+            if (!blockId) continue;
+            if (match) throw new Error('找到多个匹配该项目目录的 Rex 标签，请先整理重复标签');
+            match = { windowId: tab.windowId, focusBlockId: blockId === tab.focusedId ? undefined : blockId };
+        }
+        if (match) return match;
+    }
+}
+
+// 一次提交整个布局。失败时不重发创建，下次运行重新查 Rex。
 function createTab(
     cli: RexCli,
-    state: RexState,
     sessionId: string | undefined,
     config: RexConfig,
     project: string,
-    hostId: string,
 ): { sessionId: string; windowId: string } {
     const window = { window_label: basename(project), layout: projectLayout(project, config.commands) };
-    state.beginCreation(hostId, sessionId);
-    let windowId: string;
     if (sessionId === undefined) {
         const result = cli.call('session.create', { label: config.session, initial_windows: [window] });
-        sessionId = id(result.session_id, 'session.create session');
         const windows = list(result.initial_windows, 'session.create initial_windows');
-        if (windows.length !== 1) throw new Error('Rex session.create 未返回唯一初始 window');
-        windowId = id(windows[0].window_id, 'session.create window');
-    } else {
-        const result = cli.call('session.new_window', { session_id: sessionId, ...window, focus: false });
-        windowId = id(result.window_id, 'session.new_window');
+        if (windows.length !== 1) throw new Error('Rex session.create 未返回唯一初始标签');
+        return {
+            sessionId: id(result.session_id, 'session.create session'),
+            windowId: id(windows[0].window_id, 'session.create window'),
+        };
     }
-    state.save({ session: config.session, sessionId, windowId, hostId });
-    return { sessionId, windowId };
+    const result = cli.call('session.new_window', { session_id: sessionId, ...window, focus: false });
+    return { sessionId, windowId: id(result.window_id, 'session.new_window') };
 }
 
 type SplitDirection = 'horizontal' | 'vertical';

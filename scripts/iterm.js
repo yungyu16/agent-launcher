@@ -13,12 +13,42 @@ function run([projectDir, ...commands]) {
 }
 
 function findTab(windows, projectDir) {
+    const matchesProject = (session) => session.variable({ named: 'session.path' }) === projectDir;
+    const matches = [];
+    const remainingTabs = [];
     for (const window of windows) {
         for (const tab of window.tabs()) {
-            if (tab.currentSession().variable({ named: 'session.path' }) === projectDir) {
-                return { window, tab };
+            const focused = focusedSession(tab);
+            const preferred = focused ?? tab.sessions()[0];
+            if (!preferred) continue;
+            if (matchesProject(preferred)) {
+                matches.push({ window, tab, sessionToSelect: focused ? undefined : preferred });
+            } else {
+                remainingTabs.push({ window, tab, preferred });
             }
         }
+    }
+
+    if (matches.length === 0) {
+        for (const { window, tab, preferred } of remainingTabs) {
+            // JXA 的对象引用不代表身份；同一个 session 可能通过不同引用返回。
+            const preferredId = preferred.id();
+            const sessionToSelect = tab
+                .sessions()
+                .find((session) => session.id() !== preferredId && matchesProject(session));
+            if (sessionToSelect) matches.push({ window, tab, sessionToSelect });
+        }
+    }
+    if (matches.length > 1) throw new Error(`项目目录匹配多个 iTerm2 标签：${projectDir}`);
+    return matches[0];
+}
+
+function focusedSession(tab) {
+    try {
+        return tab.currentSession();
+    } catch (error) {
+        // 除了缺失值，只将 Apple Event 的 errAENoSuchObject 视为没有焦点。
+        if (error.errorNumber !== -1728) throw error;
     }
 }
 
@@ -51,8 +81,9 @@ function initializePanels(firstSession, projectDir, commands) {
     }
 }
 
-function showTab(iterm, { window, tab }) {
+function showTab(iterm, { window, tab, sessionToSelect }) {
     window.select();
     tab.select();
+    sessionToSelect?.select();
     iterm.activate();
 }

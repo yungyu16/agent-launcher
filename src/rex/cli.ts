@@ -9,6 +9,7 @@ export interface RexCli {
     execute(args: string[], timeout?: number): string;
     query(args: string[], timeout?: number): Json;
     call(method: string, args: Json, timeout?: number): Json;
+    callBlock(method: string, sessionId: string, blockId: string): Json;
 }
 
 export const requestTimeout = 5000;
@@ -112,5 +113,9 @@ export function createRexCli(project: string): RexCli {
         );
     }
 
-    return { execute, query, call };
+    function callBlock(method: string, sessionId: string, blockId: string): Json {
+        return parseResponse(execute(['block', 'call', '-s', sessionId, '-b', blockId, method]), `block ${method}`);
+    }
+
+    return { execute, query, call, callBlock };
 }

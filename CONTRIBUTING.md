@@ -25,10 +25,9 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
 - `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
-- `src/rex/launch.ts`：Rex 入口。等服务就绪，再核对存档和项目 ID，最后选中目标标签。首次打开或在原工作区关闭项目标签后，才初始化布局。
+- `src/rex/launch.ts`：从 Rex 读取 pane 的工作目录；匹配就复用，缺失才一次创建整个布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
-- `src/rex/state.ts`：XDG 状态目录、项目映射、pending 标记与启动锁。
-- `src/rex/app.ts`：等待 Server 和本机客户端，通过 Rex 自己的动作选中标签。
+- `src/rex/app.ts`：核对本机工作区，等待 Mac 客户端，通过 Rex 自己的动作选中标签和 pane。
 - `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前并等待全屏，不负责项目或存档的查找。
 - `package.json` 的 `imports`：源码与发布产物通过同样的包内路径查找版本信息和 JXA 脚本。
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
@@ -49,11 +48,11 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 ## 本地调试
 
-交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。测试时建议用 `XDG_STATE_HOME` 指向临时目录隔离状态，避免覆盖个人项目的 tab 映射。
+交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。交互测试使用临时项目目录、配置和单独的 Rex 分组，不选择个人工作区里的现有标签。
 
 ## 验证范围
 
-自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、项目映射和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 还编译 JXA；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
+自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、目录匹配和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 还编译 JXA；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
 
 发布前使用隔离的测试目录和 Rex session 进行交互验收；iTerm2 使用应用设置中的默认 Profile：
 
@@ -61,15 +60,15 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
 3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
-5. Rex 1～4 栏的顺序、cwd、首次执行和复用；tab 改名、pane 内 `cd`、手动调整 pane 后仍定位原 tab。在原工作区关闭 tab 后能重建；连到不同工作区时不创建、不改项目映射。
+5. Rex 1～4 栏的顺序、cwd、首次执行和复用。iTerm2 和 Rex 都要验证：焦点栏优先、无焦点看第一栏、其他栏兜底、同级多个 tab 命中时报错。Rex 的前台命令退出后应回到原 zsh。
 6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口（两者首次开窗都全屏）、已有窗口在后台/最小化/其他 Space（不改变全屏状态），以及多个原生窗口时切到正确标签；Remote Control 未开启或客户端选择不明确时给出错误。
-7. Rex 并发首次启动不重复创建 tab；创建结果不明时停止重试，置前失败后复用同一个 tab 而不重发命令。分别验证 PATH 中的 CLI 和应用内 CLI 路径；测试时使用独立状态目录，不删除其他任务的锁或映射。
+7. 关闭项目标签后再次运行只初始化一次；创建失败不重试，置前失败后下一次按实时目录查找。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
 
-涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对存档身份、原 tab ID、布局和初始化命令计数；错误 Server 已占用本机 socket 时，确认拒绝、不创建且映射字节不变。
+涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对工作区身份、原 tab ID、布局和初始化命令计数；错误 Server 占用本机 socket 时，确认拒绝且不新建标签。
 
 验收报告区分 fake binary 自动测试、真实 Rex GUI/Agent 测试和机器 reboot 测试，并注明版本及未执行项。真实 Pi 恢复需核对 OSC 7577 和信任规则；关闭并重开应用的成功不代表机器 reboot 后恢复成功，也不据 Pi 的结果承诺 Codex 恢复。
 
-不使用真实个人 Agent 作为自动测试进程，不关闭用户已有窗口。测试创建的 tab 和状态映射只清理本次明确记录的标识；不自动修改个人配置、Rex 键位或信任设置。
+不使用真实个人 Agent 作为自动测试进程，不关闭用户已有窗口。测试结束只清理本次明确创建的 tab 或分组；不自动修改个人配置、Rex 键位或信任设置。
 
 ## 发布 Homebrew 版本
 

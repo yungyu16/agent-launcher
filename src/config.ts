@@ -18,7 +18,7 @@ export interface RexConfig {
 export type LaunchConfig = { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig };
 
 // 配置名称和命令都允许内部空格，但不能包含控制字符。
-export function isValidName(value: unknown): value is string {
+function isValidName(value: unknown): value is string {
     return typeof value === 'string' && value.trim() !== '' && !/[\x00-\x1f\x7f]/.test(value);
 }
 

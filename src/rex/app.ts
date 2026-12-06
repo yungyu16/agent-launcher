@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import {
     id,
@@ -12,7 +15,7 @@ import { macRexWindow, type RexWindowControl } from './window.ts';
 
 export interface RexApp {
     hostId: string;
-    showTab(sessionId: string, windowId: string): void;
+    showTab(sessionId: string, windowId: string, focusBlockId?: string): void;
 }
 
 // 只有启动探测允许等待和重试；选标签和创建布局不经过这里。
@@ -58,7 +61,19 @@ function readServerIdentity(cli: RexCli, timeout: number): string | undefined {
     if (status.exit_empty !== false) {
         throw new Error('Rex server.status 缺少有效的 exit_empty，无法确认服务类型');
     }
-    return id(status.host_id, 'server.status host_id');
+    const hostId = id(status.host_id, 'server.status host_id');
+    // 同一个 socket 可以被另一套 Rex 工作区使用。拿后台报告的身份和 Mac App 自己的身份比，不写启动器状态。
+    const identityFile = join(homedir(), 'Library/Application Support/rex/host-id');
+    let appHostId: string;
+    try {
+        appHostId = readFileSync(identityFile, 'utf8').trim();
+    } catch (error) {
+        throw new Error('无法确认 Rex.app 的本机工作区，请先在 Rex 中检查', { cause: error });
+    }
+    if (hostId !== appHostId) {
+        throw new Error('当前 Rex 没有打开 Mac App 的本机工作区，未查找或新建项目标签');
+    }
+    return hostId;
 }
 
 function findLocalClient(cli: RexCli, timeout: number, selectedClient?: string): string | undefined {
@@ -97,7 +112,7 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
 
     return {
         hostId,
-        showTab(sessionId: string, windowId: string): void {
+        showTab(sessionId: string, windowId: string, focusBlockId?: string): void {
             let alreadyFullscreen: boolean;
             try {
                 alreadyFullscreen = windows.showSession(sessionId);
@@ -117,6 +132,9 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
                 '--args',
                 JSON.stringify({ session_id: sessionId, window_id: windowId }),
             ]);
+            if (focusBlockId) {
+                cli.call('session.focus_block', { session_id: sessionId, block_id: focusBlockId });
+            }
             if (openingFirstWindow && !alreadyFullscreen) {
                 try {
                     cli.execute(['do', '-C', client, 'client.window.fullscreen.toggle']);
