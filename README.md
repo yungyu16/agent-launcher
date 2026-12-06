@@ -123,7 +123,7 @@ alaunch --version
 - **原生模式**：在 iTerm2 的窗口中按各标签当前 pane 的 `session.path` 查找项目。未找到时在已有窗口中创建标签；没有窗口时使用新窗口自带的第一个标签。面板内部切换目录可能影响复用；关闭 tab 后不负责恢复进程。
 - 两种模式分别管理各自应用中的 tab，不互相接管。
 - **Rex 模式**：在配置指定的固定 session 中，每个真实项目目录对应一个 window（在 Mac app 中显示为 tab）。启动器持久记录 session/window ID，tab 改名和面板内 `cd` 不影响复用。用户可自由拆分、关闭或调整 pane；再次启动不会还原布局。找不到已绑定的 tab 时保留映射，不会自动用默认布局覆盖。
-- Rex.app 负责启动本机 Server；`alaunch` 等服务和本机客户端就绪，不允许 Rex CLI 抢先启动另一套服务。确认存档并且项目无映射后，才一次提交完整分屏及 `commands`。已创建的标签不重新发送命令；创建结果不明时保留 pending。
+- Rex.app 负责启动本机 Server；`alaunch` 启动应用时不会传递调用终端的 Rex/XDG 目录覆盖，查询用的 Rex CLI 也不允许自动启动 Server。确认存档并且项目无映射后，才一次提交完整分屏及 `commands`。已创建的标签不重新发送命令；创建结果不明时保留 pending。
 - Rex 没有 macOS 窗口时才请求开窗（即使 Rex.app 进程还在）。先让 Rex.app 显示目标分组并置前，再用所选 Mac app client 的 `session.select` 选中具体项目标签。本次新开的首个窗口才进入全屏；已经有窗口时，新建或复用项目标签都不改变其全屏状态。置前或首窗全屏失败时会明确报错，已保存的映射仍可复用。多个 Mac app client 同时在线时，用 `[rex].client` 明确选择；等待重连的旧连接不会被选中。启动器不自动修改 Remote Control、键位或其他 Rex 配置。
 
 ### Rex 状态与恢复边界

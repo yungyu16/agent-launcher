@@ -11,9 +11,23 @@ const bundleId = 'com.superlogical.rex';
 const windowTimeout = 5000;
 const script = fileURLToPath(import.meta.resolve('#scripts/rex.js'));
 
+export function rexGuiEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    // macOS 的 open 和脚本激活都可能拉起 App。不能把调用终端的 Rex/XDG 目录覆盖传给 GUI。
+    const gui = { ...source };
+    for (const name of Object.keys(gui)) {
+        if (name.startsWith('REX_')) delete gui[name];
+    }
+    delete gui.XDG_CONFIG_HOME;
+    delete gui.XDG_DATA_HOME;
+    delete gui.XDG_RUNTIME_DIR;
+    delete gui.XDG_STATE_HOME;
+    return gui;
+}
+
 function runMacCommand(program: string, args: string[], timeout = windowTimeout): string {
     const result = spawnSync(program, args, {
         encoding: 'utf8',
+        env: rexGuiEnvironment(),
         timeout,
         killSignal: 'SIGKILL',
     });
