@@ -2,9 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export interface RexWindowControl {
-    openIfNeeded(): boolean; // 本次是否因没有原生窗口而请求开窗
-    showSession(sessionId: string): boolean; // 显示目标分组后窗口是否已经全屏
-    waitForFullscreen(sessionId: string): void;
+    openIfNeeded(): void;
+    showSession(sessionId: string): void;
 }
 
 const bundleId = 'com.superlogical.rex';
@@ -38,10 +37,7 @@ function runMacCommand(program: string, args: string[], timeout = windowTimeout)
     return result.stdout.trim();
 }
 
-function runWindowScript(
-    action: 'has-window' | 'show-session' | 'wait-front' | 'wait-fullscreen',
-    ...args: string[]
-): string {
+function runWindowScript(action: 'has-window' | 'show-session' | 'wait-front', ...args: string[]): string {
     // 第一次显示分组时，macOS 可能需要等用户确认允许调用方控制 Rex。
     const timeout = action === 'show-session' ? 30_000 : windowTimeout;
     return runMacCommand('/usr/bin/osascript', ['-l', 'JavaScript', script, action, ...args], timeout);
@@ -49,15 +45,10 @@ function runWindowScript(
 
 export const macRexWindow: RexWindowControl = {
     openIfNeeded() {
-        if (runWindowScript('has-window') === 'yes') return false;
-        runMacCommand('/usr/bin/open', ['-b', bundleId]);
-        return true;
+        if (runWindowScript('has-window') === 'no') runMacCommand('/usr/bin/open', ['-b', bundleId]);
     },
     showSession(sessionId) {
         runWindowScript('show-session', sessionId);
-        return runWindowScript('wait-front', sessionId) === 'fullscreen';
-    },
-    waitForFullscreen(sessionId) {
-        runWindowScript('wait-fullscreen', sessionId);
+        runWindowScript('wait-front', sessionId);
     },
 };

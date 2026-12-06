@@ -41,7 +41,6 @@ function windowFixture({ sessions = [], current = () => null } = {}) {
             CGWindowListCopyWindowInfo: () => [
                 { kCGWindowOwnerPID: 23, kCGWindowBounds: bounds, kCGWindowLayer: 0, kCGWindowIsOnscreen: true },
             ],
-            NSScreen: { screens: { count: 0 } },
             NSRunLoop: { currentRunLoop: { runUntilDate: () => (time += 1000) } },
             NSDate: { dateWithTimeIntervalSinceNow: () => 0 },
         },
@@ -78,7 +77,7 @@ test('Rex JXA 不把其他前台分组的窗口当作目标', () => {
     const other = makeSession('local-host', 'session:other');
     const local = makeSession('local-host', target);
     const { run, time } = windowFixture({ current: (now) => (now === 0 ? other : local) });
-    assert.equal(run(['wait-front', target]), 'windowed');
+    assert.doesNotThrow(() => run(['wait-front', target]));
     assert.equal(time(), 1000);
     assert.throws(() => run(['wait-front', 'session:missing']), /目标分组未在前台显示/);
 });

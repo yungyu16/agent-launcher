@@ -28,7 +28,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/rex/launch.ts`：从 Rex 读取 pane 的工作目录；匹配就复用，缺失才一次创建整个布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
 - `src/rex/app.ts`：核对本机工作区，等待 Mac 客户端，通过 Rex 自己的动作选中标签和 pane。
-- `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前并等待全屏，不负责项目或存档的查找。
+- `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前，不负责项目或存档的查找。
 - `package.json` 的 `imports`：源码与发布产物通过同样的包内路径查找版本信息和 JXA 脚本。
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
 - `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
@@ -61,7 +61,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
 5. Rex 1～4 栏的顺序、cwd、首次执行和复用。iTerm2 和 Rex 都要验证：焦点栏优先、无焦点看第一栏、其他栏兜底、同级多个 tab 命中时报错。Rex 的前台命令退出后应回到原 zsh。
-6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口（两者首次开窗都全屏）、已有窗口在后台/最小化/其他 Space（不改变全屏状态），以及多个原生窗口时切到正确标签；Remote Control 未开启或客户端选择不明确时给出错误。
+6. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口、已有窗口在后台/最小化/其他 Space，以及多个原生窗口时切到正确标签；确认新开和复用都不会切换全屏；Remote Control 未开启或客户端选择不明确时给出错误。
 7. 关闭项目标签后再次运行只初始化一次；创建失败不重试，置前失败后下一次按实时目录查找。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
 
 涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对工作区身份、原 tab ID、布局和初始化命令计数；错误 Server 占用本机 socket 时，确认拒绝且不新建标签。

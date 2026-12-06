@@ -94,7 +94,7 @@ function findLocalClient(cli: RexCli, timeout: number, selectedClient?: string):
 }
 
 export async function connectRexApp(cli: RexCli, selectedClient?: string, windows = macRexWindow): Promise<RexApp> {
-    const openingFirstWindow = windows.openIfNeeded();
+    windows.openIfNeeded();
     // 服务端和客户端属于同一次启动，共用一份等待预算。
     const deadline = Date.now() + requestTimeout;
     const hostId = await waitForReady(
@@ -113,9 +113,8 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
     return {
         hostId,
         showTab(sessionId: string, windowId: string, focusBlockId?: string): void {
-            let alreadyFullscreen: boolean;
             try {
-                alreadyFullscreen = windows.showSession(sessionId);
+                windows.showSession(sessionId);
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 const detail = /\(-174[34]\)/.test(message)
@@ -134,17 +133,6 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
             ]);
             if (focusBlockId) {
                 cli.call('session.focus_block', { session_id: sessionId, block_id: focusBlockId });
-            }
-            if (openingFirstWindow && !alreadyFullscreen) {
-                try {
-                    cli.execute(['do', '-C', client, 'client.window.fullscreen.toggle']);
-                    windows.waitForFullscreen(sessionId);
-                } catch (error) {
-                    throw new Error(
-                        `Rex 项目标签已选中，但首窗未进入全屏：${error instanceof Error ? error.message : String(error)}`,
-                        { cause: error },
-                    );
-                }
             }
         },
     };

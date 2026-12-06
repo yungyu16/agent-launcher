@@ -74,15 +74,10 @@ function record(event, sessionId) {
     appendFileSync(process.env.REX_TEST_WINDOWS, JSON.stringify({event, sessionId, afterCalls: count()}) + '\\n');
 }
 const windows = {
-    openIfNeeded() { record('open'); return options.openRequested ?? false; },
+    openIfNeeded() { record('open'); },
     showSession(sessionId) {
         record('show', sessionId);
         if (options.failShow) throw new Error('focus denied');
-        return options.alreadyFullscreen ?? false;
-    },
-    waitForFullscreen(sessionId) {
-        record('wait-fullscreen', sessionId);
-        if (options.failFullscreen) throw new Error('fullscreen denied');
     },
 };
 try {
@@ -183,7 +178,6 @@ function at(cwd) {
 
 const select = reply('do session.select');
 const focus = reply('api session.focus_block');
-const fullscreen = reply('do client.window.fullscreen.toggle');
 const created = reply('api session.new_window', { window_id: windowId });
 
 function succeeded(result, expected) {
@@ -426,19 +420,16 @@ test('冷启动只等 Rex.app 的 Server，不自动抢启动', () => {
             status: 4,
             stderr: 'Error: no Rex server is running at /tmp/rex.sock, and autostart is disabled',
         };
-        const result = invoke(
-            [
-                unattached,
-                server(),
-                clients([]),
-                clients(),
-                sessions(),
-                view(tab(windowId, 'pane:a', [pane('pane:a')])),
-                at(project),
-                select,
-            ],
-            { openRequested: true, alreadyFullscreen: true },
-        );
+        const result = invoke([
+            unattached,
+            server(),
+            clients([]),
+            clients(),
+            sessions(),
+            view(tab(windowId, 'pane:a', [pane('pane:a')])),
+            at(project),
+            select,
+        ]);
         succeeded(result, 'reused');
         assert.equal(result.windows[0].afterCalls, 0);
         assert.ok(result.calls.every((call) => call.autostart === '--autostart=false'));
@@ -512,35 +503,21 @@ test('同名 Rex 分组不猜测，不新建项目标签', () => {
     );
 });
 
-for (const [scenario, openRequested, alreadyFullscreen] of [
-    ['首窗', true, false],
-    ['已有窗口', false, false],
-    ['首窗已全屏', true, true],
-]) {
-    test(`Rex ${scenario}按原有全屏规则，不改复用逻辑`, () => {
-        fixture(({ project, invoke }) => {
-            const toggle = openRequested && !alreadyFullscreen;
-            const result = invoke(
-                [
-                    ...ready(),
-                    view(tab(windowId, 'pane:a', [pane('pane:a')])),
-                    at(project),
-                    select,
-                    ...(toggle ? [fullscreen] : []),
-                ],
-                { openRequested, alreadyFullscreen },
-            );
-            succeeded(result, 'reused');
-            selected(result);
-            const actionNames = result.windows.map(({ event }) => event);
-            assert.deepEqual(actionNames, ['open', 'show', ...(toggle ? ['wait-fullscreen'] : [])]);
-            assert.equal(
-                result.windows[1].afterCalls,
-                result.calls.findIndex(({ name }) => name === select.command),
-            );
-        });
+test('Rex 复用时先显示分组，再选择目标标签，不额外操作窗口', () => {
+    fixture(({ project, invoke }) => {
+        const result = invoke([...ready(), view(tab(windowId, 'pane:a', [pane('pane:a')])), at(project), select]);
+        succeeded(result, 'reused');
+        selected(result);
+        assert.deepEqual(
+            result.windows.map(({ event }) => event),
+            ['open', 'show'],
+        );
+        assert.equal(
+            result.windows[1].afterCalls,
+            result.calls.findIndex(({ name }) => name === select.command),
+        );
     });
-}
+});
 
 test('已创建但置前失败，下次复用现有 tab 而非重发初始化', () => {
     fixture(({ project, invoke }) => {
