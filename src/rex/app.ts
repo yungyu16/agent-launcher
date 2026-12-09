@@ -21,11 +21,12 @@ export interface RexTabTarget {
 
 export interface RexApp {
     hostId: string;
+    clientId: string;
     showTab(target: RexTabTarget): void;
 }
 
 // 只有启动探测允许等待和重试；选标签和创建布局不经过这里。
-async function waitForReady<T>(
+export async function waitForReady<T>(
     deadline: number,
     timeoutMessage: string,
     probe: (remaining: number) => T | undefined,
@@ -118,6 +119,7 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
 
     return {
         hostId,
+        clientId: client,
         showTab({ sessionId, windowId, focusBlockId }): void {
             try {
                 windows.showSession(sessionId);

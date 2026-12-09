@@ -10,6 +10,7 @@ export interface RexCli {
     query(args: string[], timeout?: number): Json;
     call(method: string, args: Json, timeout?: number): Json;
     callBlock(method: string, sessionId: string, blockId: string): Json;
+    writeBlock(sessionId: string, blockId: string, data: string): Json;
 }
 
 export const requestTimeout = 5000;
@@ -117,5 +118,13 @@ export function createRexCli(project: string): RexCli {
         return parseResponse(execute(['block', 'call', '-s', sessionId, '-b', blockId, method]), `block ${method}`);
     }
 
-    return { execute, query, call, callBlock };
+    // write 原样发送给定文本，不追加换行；需要执行命令时由调用方自己带上 \n。
+    function writeBlock(sessionId: string, blockId: string, data: string): Json {
+        return parseResponse(
+            execute(['block', 'call', '-s', sessionId, '-b', blockId, 'write', JSON.stringify({ data })]),
+            'block write',
+        );
+    }
+
+    return { execute, query, call, callBlock, writeBlock };
 }

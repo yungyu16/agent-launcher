@@ -83,7 +83,7 @@ commands = ["exec -l zsh", "exec -l zsh"]
 | `[rex].commands`   | 1～4 个非空命令，与 iterm 布局顺序一致                                             |
 | `[rex].client`     | 可选的 Mac app client ID 或标签；多个 Mac app client 同时连接时必须明确选择        |
 
-只使用一种模式时可省略其他节。原生模式向 Profile 启动的交互 shell 发送命令；Rex 启动交互式登录 zsh，再将配置命令作为初始输入。在新建的 Rex pane 中，`Ctrl+C` 中断前台命令后可继续使用原 shell；退出 shell 或用 `exec` 替换它后再退出程序，仍会关闭 pane。配置命令会作为 shell 代码执行，请只使用可信配置。
+只使用一种模式时可省略其他节。原生模式向 Profile 启动的交互 shell 发送命令；Rex 启动交互式登录 zsh，等 App 接管并量好 pane 后再将配置命令送入。在新建的 Rex pane 中，`Ctrl+C` 中断前台命令后可继续使用原 shell；退出 shell 或用 `exec` 替换它后再退出程序，仍会关闭 pane。配置命令会作为 shell 代码执行，请只使用可信配置。
 
 配置不存在、TOML 无效或当前模式参数不合法时会在启动终端应用前报错。`--config` 指定替代配置文件。
 
@@ -123,7 +123,7 @@ alaunch --version
 - **iTerm2** 在已有窗口中查找。没有匹配时，在已有窗口创建标签；没有窗口时使用新窗口的第一个标签。
 - **Rex** 跨本机工作区的所有分组查找，只匹配本机终端 pane。完全未命中才在 `alaunch` 分组新建 tab；分组不存在时一并创建。已有分组（包括 `Projects`）不会被改名或迁移。Rex.app 负责启动 Server，`alaunch` 用 Rex 自己的身份记录确认当前工作区；CLI 不另开 Server。
 - 改 tab 名不影响复用；所有 pane 的工作目录都离开项目后，启动器就不再把该 tab 当作项目标签。关闭 tab 后，只有找不到其他匹配时才会新建。一次调用只发一次创建请求，不自动重试。
-- Rex 初建时先开交互式登录 zsh，再运行配置命令。停止前台命令会回到 shell；退出 shell 才结束 pane。`alaunch` 不改变窗口的全屏状态。置前失败不会再次执行初始化。
+- Rex 初建时先开交互式登录 zsh，再运行配置命令：新建 pane 不带初始输入，等 Rex.app 接管终端、尺寸生效且 zsh 接管前台后才写入命令，避免全屏程序在默认 80x24 下进入备用屏后被 resize 打乱。停止前台命令会回到 shell；退出 shell 才结束 pane。`alaunch` 不改变窗口的全屏状态。置前失败不会再次执行初始化。
 
 布局、进程和 Agent 对话的恢复由终端和 Agent 负责，`alaunch` 不管理。Rex 的 Pi 恢复取决于 OSC 7577 上报与信任规则，不能以 Pi 的结果推断其他 Agent 的对话恢复。
 

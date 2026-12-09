@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import type { RexConfig } from '../config.ts';
-import { createRexCli, id, list, type Json, type RexCli } from './cli.ts';
-import { connectRexApp, type RexTabTarget } from './app.ts';
+import { createRexCli, id, list, requestTimeout, type Json, type RexCli } from './cli.ts';
+import { connectRexApp, waitForReady, type RexApp, type RexTabTarget } from './app.ts';
 import type { RexWindowControl } from './window.ts';
 
 interface Options {
@@ -13,6 +13,10 @@ interface RexSession {
     label: string;
 }
 
+interface CreatedTab extends RexTabTarget {
+    blockIds: string[];
+}
+
 const creationGroup = 'alaunch';
 
 // 跟 iTerm 一样，每次直接查当前工作区；布局和进程由终端自己管理。
@@ -21,8 +25,11 @@ export async function launchRex(projectDir: string, config: RexConfig, options: 
     const app = await connectRexApp(cli, config.client, options.windows);
     const sessions = listSessions(cli);
     const existing = findTab(cli, sessions, projectDir, app.hostId);
-    const target = existing ?? createTab(cli, sessions, projectDir, config.commands);
+    const created = existing ? undefined : createTab(cli, sessions, projectDir, config.commands);
+    const target = existing ?? created!;
     app.showTab(target);
+    // 先让 App 接管并量好 pane，再启动命令；否则全屏程序在 80x24 下进备用屏后被 resize，App 会停在主屏。
+    if (created) await startCommands(cli, app, created, projectDir, config.commands);
     console.log(existing ? 'reused' : 'created');
     return 0;
 }
@@ -98,9 +105,9 @@ function findTab(cli: RexCli, sessions: RexSession[], projectDir: string, hostId
 }
 
 // 一次提交整个布局。失败时不重发创建，下次运行重新查 Rex。
-function createTab(cli: RexCli, sessions: RexSession[], projectDir: string, commands: string[]): RexTabTarget {
+function createTab(cli: RexCli, sessions: RexSession[], projectDir: string, commands: string[]): CreatedTab {
     const sessionId = findCreationGroup(sessions);
-    const window = { window_label: basename(projectDir), layout: projectLayout(projectDir, commands) };
+    const window = { window_label: basename(projectDir), layout: projectLayout(projectDir, commands.length) };
     if (sessionId === undefined) {
         const result = cli.call('session.create', { label: creationGroup, initial_windows: [window] });
         const windows = list(result.initial_windows, 'session.create initial_windows');
@@ -108,39 +115,87 @@ function createTab(cli: RexCli, sessions: RexSession[], projectDir: string, comm
         return {
             sessionId: id(result.session_id, 'session.create session'),
             windowId: id(windows[0].window_id, 'session.create window'),
+            blockIds: blockIds(windows[0].block_ids, commands.length, 'session.create block_ids'),
         };
     }
     const result = cli.call('session.new_window', { session_id: sessionId, ...window, focus: false });
-    return { sessionId, windowId: id(result.window_id, 'session.new_window') };
+    return {
+        sessionId,
+        windowId: id(result.window_id, 'session.new_window'),
+        blockIds: blockIds(result.block_ids, commands.length, 'session.new_window block_ids'),
+    };
+}
+
+// Rex 按布局顺序返回 pane ID：每个 split 的 before 在 after 之前，与命令顺序一致。
+function blockIds(value: unknown, expected: number, context: string): string[] {
+    if (!Array.isArray(value)) throw new Error(`Rex ${context} 缺少有效列表`);
+    const ids = value.map((item) => id(item, context));
+    if (ids.length !== expected) throw new Error(`Rex ${context} 返回 ${ids.length} 个 pane，预期 ${expected} 个`);
+    return ids;
 }
 
 type SplitDirection = 'horizontal' | 'vertical';
 type Layout =
-    | { block: { flavor: string; options: { cwd: string; shell: string; command: string[]; initial_input: string } } }
+    | { block: { flavor: string; options: { cwd: string; shell: string; command: string[] } } }
     | { split: { direction: SplitDirection; before: Layout; after: Layout; ratio: number } };
 
 // 保留原有视觉布局：三个命令为左一右二，四个命令为上下两行，行内从左到右。
-function projectLayout(projectDir: string, commands: string[]): Layout {
-    const [first, second, third, fourth] = commands.map((command): Layout => ({
+// pane 只启动常驻 zsh；配置命令等 App 接管并量好尺寸后由 startCommands 送入。
+function projectLayout(projectDir: string, panes: number): Layout {
+    const pane: Layout = {
         // 配置命令在交互 shell 中执行；Ctrl+C 中断前台任务后，shell 和 pane 都能继续使用。
         block: {
             flavor: 'com.superlogical.terminal.shell',
-            options: { cwd: projectDir, shell: 'none', command: ['/bin/zsh', '-il'], initial_input: `${command}\n` },
+            options: { cwd: projectDir, shell: 'none', command: ['/bin/zsh', '-il'] },
         },
-    }));
+    };
     const split = (direction: SplitDirection, before: Layout, after: Layout): Layout => ({
         split: { direction, before, after, ratio: 0.5 },
     });
-    switch (commands.length) {
+    switch (panes) {
         case 1:
-            return first;
+            return pane;
         case 2:
-            return split('horizontal', first, second);
+            return split('horizontal', pane, pane);
         case 3:
-            return split('horizontal', first, split('vertical', second, third));
+            return split('horizontal', pane, split('vertical', pane, pane));
         case 4:
-            return split('vertical', split('horizontal', first, second), split('horizontal', third, fourth));
+            return split('vertical', split('horizontal', pane, pane), split('horizontal', pane, pane));
         default:
             throw new Error('[rex].commands 需要 1 至 4 个命令');
+    }
+}
+
+// pane 已被 App 接管、App 请求的尺寸已生效，且 zsh 已接管前台（不再停在 login）。
+// Rex 的 shell block 不带 size 时以 80x24 启动，全屏程序在此时进备用屏会被后来的 resize 打乱。
+function paneReady(cli: RexCli, sessionId: string, blockId: string, projectDir: string, clientId: string): boolean {
+    const size = cli.callBlock('size', sessionId, blockId);
+    if (size.owner !== clientId) return false;
+    const desired = list(size.desired ?? [], 'block size desired');
+    const settled = desired.every((entry) => entry.columns === size.columns && entry.rows === size.rows);
+    if (!settled) return false;
+    const foreground = cli.callBlock('process', sessionId, blockId).foreground;
+    if (foreground == null || typeof foreground !== 'object' || Array.isArray(foreground)) return false;
+    const program = foreground as Json;
+    return program.cwd === projectDir && program.name !== 'login';
+}
+
+// 逐个 pane 等就绪后再送命令；命令只发一次，超时不重发。
+async function startCommands(
+    cli: RexCli,
+    app: RexApp,
+    tab: CreatedTab,
+    projectDir: string,
+    commands: string[],
+): Promise<void> {
+    for (const [index, blockId] of tab.blockIds.entries()) {
+        await waitForReady(
+            Date.now() + requestTimeout,
+            `等待 Rex pane 接管就绪超时，请检查 Rex 窗口是否已显示；命令 ${commands[index]} 未启动`,
+            () => (paneReady(cli, tab.sessionId, blockId, projectDir, app.clientId) ? true : undefined),
+        );
+    }
+    for (const [index, blockId] of tab.blockIds.entries()) {
+        cli.writeBlock(tab.sessionId, blockId, `${commands[index]}\n`);
     }
 }

@@ -22,7 +22,8 @@ function commandName(args) {
     const [command, ...rest] = args;
     if (command === 'api') return `api ${rest[1]}`;
     if (command === 'do') return `do ${rest[2]}`;
-    if (command === 'block') return `block ${rest.at(-1)}`;
+    // block call -s SESSION -b BLOCK METHOD [ARGS]：方法名在 -b 的块 ID 之后。
+    if (command === 'block') return `block ${rest[rest.indexOf('-b') + 2]}`;
     if (command === 'client') return `client ${rest[0]}`;
     return command;
 }
@@ -181,9 +182,43 @@ function at(cwd) {
     return reply('block process', { foreground: { cwd } });
 }
 
+// pane 已被 App 接管、App 请求的尺寸已生效，且 zsh 已接管前台。
+function settled(columns = 158, rows = 130) {
+    return reply('block size', {
+        owner: client.client_id,
+        columns,
+        rows,
+        desired: [{ client_id: client.client_id, columns, rows }],
+    });
+}
+
+function shellAt(cwd) {
+    return reply('block process', { foreground: { cwd, name: 'zsh' } });
+}
+
+// 一个就绪 pane 的探测序列（size + process），紧跟写命令。
+function readyPane(cwd, ...extra) {
+    return [settled(), shellAt(cwd), ...extra];
+}
+
+function written(command) {
+    return { command: 'block write', stdout: JSON.stringify({ bytes_written: Buffer.byteLength(`${command}\n`) }) };
+}
+
 const select = reply('do session.select');
 const focus = reply('api session.focus_block');
 const created = reply('api session.new_window', { window_id: windowId });
+
+function createdIn(groupId, ...blockIds) {
+    return reply('api session.new_window', { window_id: windowId, block_ids: blockIds });
+}
+
+function createdSession(...blockIds) {
+    return reply('api session.create', {
+        session_id: sessionId,
+        initial_windows: [{ window_id: windowId, block_ids: blockIds }],
+    });
+}
 
 function succeeded(result, expected) {
     assert.equal(result.status, 0, result.outcome.message);
@@ -211,6 +246,17 @@ function paneQueries(result) {
     return result.calls.filter(({ name }) => name === 'block process').map(({ args }) => args[5]);
 }
 
+// 复用阶段的目录探测：只算创建调用之前的 block process，就绪探测在创建之后。
+function findTabProbes(result) {
+    const createAt = result.calls.findIndex(
+        ({ name }) => name === 'api session.new_window' || name === 'api session.create',
+    );
+    return result.calls
+        .slice(0, createAt < 0 ? undefined : createAt)
+        .filter(({ name }) => name === 'block process')
+        .map(({ args }) => args[5]);
+}
+
 function focused(result, blockId) {
     const action = result.calls.find(({ name }) => name === focus.command);
     assert.deepEqual(JSON.parse(action.args.at(-1)), { session_id: sessionId, block_id: blockId });
@@ -227,26 +273,33 @@ function split(direction, before, after) {
     return { split: { direction, before, after, ratio: 0.5 } };
 }
 
-function layoutPane(cwd, command) {
+function layoutPane(cwd) {
     return {
         block: {
             flavor: `${terminal}.shell`,
-            options: { cwd, shell: 'none', command: ['/bin/zsh', '-il'], initial_input: `${command}\n` },
+            options: { cwd, shell: 'none', command: ['/bin/zsh', '-il'] },
         },
     };
 }
 
 for (const [index, layout] of layoutCases.entries()) {
-    test(`Rex 首建 ${index + 1} 栏：常驻 zsh 先启动，之后输入命令`, () => {
+    test(`Rex 首建 ${index + 1} 栏：常驻 zsh 先启动，App 接管后再输入命令`, () => {
         fixture(({ project, state, invoke }) => {
             const commands = Array.from({ length: index + 1 }, (_, n) => `echo 'pane ${n}'; echo $HOME`);
-            const made = reply('api session.create', {
-                session_id: sessionId,
-                initial_windows: [{ window_id: windowId }],
-            });
-            const result = invoke([server(), clients(), sessions([]), made, select], {
-                configuration: { ...config, commands },
-            });
+            const paneIds = commands.map((_, n) => `pane:new-${n}`);
+            const made = createdSession(...paneIds);
+            const result = invoke(
+                [
+                    server(),
+                    clients(),
+                    sessions([]),
+                    made,
+                    select,
+                    ...paneIds.flatMap(() => readyPane(project)),
+                    ...commands.map((command) => written(command)),
+                ],
+                { configuration: { ...config, commands } },
+            );
             succeeded(result, 'created');
             const creation = result.calls.find(({ name }) => name === made.command);
             const actual = JSON.parse(creation.args.at(-1));
@@ -255,11 +308,22 @@ for (const [index, layout] of layoutCases.entries()) {
                 initial_windows: [
                     {
                         window_label: basename(project),
-                        layout: layout(commands.map((cmd) => layoutPane(project, cmd))),
+                        layout: layout(commands.map(() => layoutPane(project))),
                     },
                 ],
             });
             selected(result);
+            // 布局不带 initial_input；命令在 select 之后、pane 就绪后才写入。
+            const order = result.calls.map(({ name }) => name);
+            const selectAt = order.indexOf(select.command);
+            const firstWrite = order.indexOf('block write');
+            assert.ok(selectAt < firstWrite, '命令应在选中标签之后写入');
+            assert.deepEqual(
+                result.calls
+                    .filter(({ name }) => name === 'block write')
+                    .map(({ args }) => JSON.parse(args.at(-1)).data),
+                commands.map((command) => `${command}\n`),
+            );
             assert.equal(creation.args.length, 4, '布局与命令封装为一个 JSON 参数');
             for (const call of result.calls) {
                 assert.equal(call.cwd, project);
@@ -359,15 +423,18 @@ test('跳过同名远端目录和非终端 pane，仍能在指定分组创建项
                 ]),
             ),
             at('/tmp/elsewhere'),
-            created,
+            createdIn(sessionId, 'pane:new-a', 'pane:new-b'),
             select,
+            ...readyPane(project),
+            ...readyPane(project),
+            ...config.commands.map((command) => written(command)),
         ]);
         succeeded(result, 'created');
-        assert.deepEqual(paneQueries(result), ['pane:local']);
+        assert.deepEqual(findTabProbes(result), ['pane:local']);
         assert.deepEqual(JSON.parse(result.calls.find(({ name }) => name === created.command).args.at(-1)), {
             session_id: sessionId,
             window_label: basename(project),
-            layout: split('horizontal', ...config.commands.map((cmd) => layoutPane(project, cmd))),
+            layout: split('horizontal', ...config.commands.map(() => layoutPane(project))),
             focus: false,
         });
         selected(result);
@@ -381,7 +448,18 @@ test('旧 JSON 和 pending 均不参与查找，关闭后重建，下一次按�
         const original = '{old: intentionally unreadable}';
         writeFileSync(legacy, original);
         writeFileSync(`${legacy}.pending`, original);
-        succeeded(invoke([...ready(), view(), created, select]), 'created');
+        succeeded(
+            invoke([
+                ...ready(),
+                view(),
+                createdIn(sessionId, 'pane:new-a', 'pane:new-b'),
+                select,
+                ...readyPane(project),
+                ...readyPane(project),
+                ...config.commands.map((command) => written(command)),
+            ]),
+            'created',
+        );
         succeeded(
             invoke([...ready(), view(tab(windowId, 'pane:new', [pane('pane:new')])), at(project), select]),
             'reused',
@@ -539,7 +617,7 @@ test('跨两个 Rex 分组的同级 pane 命中也视为歧义，不新建', () 
 });
 
 test('没有项目命中时，不把新标签放进已有的其他分组', () => {
-    fixture(({ invoke }) => {
+    fixture(({ project, invoke }) => {
         const other = 'session:projects';
         const result = invoke([
             server(),
@@ -547,8 +625,11 @@ test('没有项目命中时，不把新标签放进已有的其他分组', () =>
             sessions([{ session_id: other, label: 'Projects' }]),
             viewIn(other, tab('window:unrelated', 'pane:unrelated', [pane('pane:unrelated')])),
             at('/tmp/elsewhere'),
-            reply('api session.create', { session_id: sessionId, initial_windows: [{ window_id: windowId }] }),
+            createdSession('pane:new-a', 'pane:new-b'),
             select,
+            ...readyPane(project),
+            ...readyPane(project),
+            ...config.commands.map((command) => written(command)),
         ]);
         succeeded(result, 'created');
         const creation = result.calls.find(({ name }) => name === 'api session.create');
@@ -590,7 +671,10 @@ test('Rex 复用时先显示分组，再选择目标标签，不额外操作窗�
 
 test('已创建但置前失败，下次复用现有 tab 而非重发初始化', () => {
     fixture(({ project, invoke }) => {
-        failed(invoke([...ready(), view(), created], { failShow: true }), /无法显示目标分组.*focus denied/);
+        failed(
+            invoke([...ready(), view(), createdIn(sessionId, 'pane:new-a', 'pane:new-b')], { failShow: true }),
+            /无法显示目标分组.*focus denied/,
+        );
         succeeded(invoke([...ready(), view(tab(windowId, 'pane:a', [pane('pane:a')])), at(project), select]), 'reused');
     });
 });
