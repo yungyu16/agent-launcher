@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parse } from 'smol-toml';
 
-export type Mode = 'iterm' | 'rex';
+export type Mode = 'iterm' | 'rex' | 'kettu';
 
 export interface ItermConfig {
     commands: string[];
@@ -14,7 +14,8 @@ export interface RexConfig {
     client?: string;
 }
 
-export type LaunchConfig = { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig };
+export type LaunchConfig =
+    { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig } | { mode: 'kettu' };
 
 // 配置名称和命令都允许内部空格，但不能包含控制字符。
 function isValidName(value: unknown): value is string {
@@ -29,7 +30,17 @@ export function configPath(env: NodeJS.ProcessEnv = process.env, home = homedir(
 
 export function validateConfig(data: Record<string, unknown>, explicitMode?: Mode): LaunchConfig {
     const mode = explicitMode ?? (data.default === undefined ? 'iterm' : data.default);
-    if (mode !== 'iterm' && mode !== 'rex') throw new Error('default 只能是 iterm 或 rex');
+    if (mode !== 'iterm' && mode !== 'rex' && mode !== 'kettu') throw new Error('default 只能是 iterm、rex 或 kettu');
+    // kettu 模式只发只读 Deep Link，没有命令等配置项；允许空节，拒绝任何键。
+    if (mode === 'kettu') {
+        const section = data.kettu;
+        if (
+            section !== undefined &&
+            (typeof section !== 'object' || section === null || Object.keys(section).length > 0)
+        )
+            throw new Error('[kettu] 没有配置项，请移除该节');
+        return { mode };
+    }
     // 只校验当前模式，允许配置文件仅声明所用的终端。
     const section = data[mode];
     const values = section && typeof section === 'object' ? (section as Record<string, unknown>) : {};

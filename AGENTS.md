@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-- 本仓库维护 macOS 项目终端启动工具 agent-launcher，CLI 为 `alaunch`，仅支持 iTerm2 原生与 Rex；公开内容不得依赖个人配置仓库或内部服务。
+- 本仓库维护 macOS 项目工作空间启动工具 agent-launcher，CLI 为 `alaunch`，支持 iTerm2 原生、Rex 与 Kettu 跳转；公开内容不得依赖个人配置仓库或内部服务。
 - Node.js 主版本由 `.nvmrc` 声明，`.mise.toml` 启用读取，开发命令通过 `mise exec --` 执行。
 - 使用 `npm ci --ignore-scripts` 安装锁定依赖；npm 仅用于工程管理，不发布 npm 包。
 - CLI、配置契约和运行边界维护在 README；开发与发布步骤维护在 CONTRIBUTING。

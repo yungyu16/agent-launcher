@@ -74,7 +74,7 @@ test('帮助和版本的长短选项均不需要配置或 GUI', () => {
 
     const help = output('--help');
     assert.equal(output('-h'), help);
-    assert.match(help, /alaunch \[iterm\|rex\]/);
+    assert.match(help, /alaunch \[iterm\|rex\|kettu\]/);
     assert.match(help, /未配置则为 iTerm2/);
     assert.match(help, /--config FILE/);
     assert.match(help, /-h, --help/);
@@ -105,14 +105,14 @@ test('npx 不需要构建目录，并优先于 PATH 中的同名命令', () => {
         });
         assert.equal(result.error, undefined);
         assert.equal(result.status, 0, result.stderr);
-        assert.match(result.stdout, /用法: alaunch \[iterm\|rex\]/);
+        assert.match(result.stdout, /用法: alaunch \[iterm\|rex\|kettu\]/);
         assert.equal(existsSync(join(dir, 'dist')), false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });
 
-test('CLI 在分发前为两种后端统一解析真实项目目录', () => {
+test('CLI 在分发前为三种后端统一解析真实项目目录', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alaunch-project-'));
     const project = join(dir, 'project');
     const link = join(dir, 'link');
@@ -121,7 +121,7 @@ test('CLI 在分发前为两种后端统一解析真实项目目录', () => {
         mkdirSync(project);
         symlinkSync(project, link, 'dir');
         writeFileSync(config, '[iterm]\ncommands = ["zsh"]\n[rex]\ncommands = ["zsh"]\n');
-        for (const mode of ['iterm', 'rex']) {
+        for (const mode of ['iterm', 'rex', 'kettu']) {
             const request = parseRequest([mode, link, '--config', config]);
             assert.equal(request.mode, mode);
             assert.equal(request.project, realpathSync(project));
@@ -179,9 +179,27 @@ test('default 缺失时为 iterm，非法值被拒绝', () => {
     const data = { iterm: { commands: ['zsh'] }, rex: { commands: ['zsh'] } };
     assert.equal(validateConfig(data).mode, 'iterm');
     assert.equal(validateConfig({ ...data, default: 'rex' }).mode, 'rex');
+    assert.equal(validateConfig({ ...data, default: 'kettu' }).mode, 'kettu');
     for (const value of ['', 'iTerm', 1, null]) {
         assert.throws(() => validateConfig({ ...data, default: value }), /default/);
         assert.equal(validateConfig({ ...data, default: value }, 'iterm').mode, 'iterm');
+    }
+});
+
+test('kettu 模式无需配置节，default 与显式参数均可选中', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alaunch-kettu-'));
+    try {
+        const config = join(dir, 'config.toml');
+        writeFileSync(config, 'default = "kettu"\n');
+        assert.equal(parseRequest(['--config', config]).mode, 'kettu');
+        assert.equal(parseRequest(['.', '--config', config]).mode, 'kettu');
+        writeFileSync(config, 'default = "rex"\n[rex]\ncommands = ["zsh"]\n');
+        assert.equal(parseRequest(['kettu', '.', '--config', config]).mode, 'kettu');
+        assert.deepEqual(validateConfig({ kettu: {} }, 'kettu'), { mode: 'kettu' });
+        for (const section of [{ commands: ['zsh'] }, 'x', 1])
+            assert.throws(() => validateConfig({ kettu: section }, 'kettu'), /kettu/);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
     }
 });
 

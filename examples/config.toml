@@ -1,4 +1,4 @@
-# 未在命令行指定终端时使用 iterm 或 rex；省略时为 iterm。
+# 未在命令行指定模式时使用 iterm、rex 或 kettu；省略时为 iterm。
 # default = "iterm"
 
 # iTerm2 使用应用设置中的默认 Profile。

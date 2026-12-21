@@ -2,7 +2,7 @@
     "name": "agent-launcher",
     "version": "0.2.5",
     "private": true,
-    "description": "Project terminal workspaces in iTerm2 or Rex",
+    "description": "Project workspaces in iTerm2, Rex, or Kettu",
     "type": "module",
     "bin": {
         "alaunch": "src/bin.ts"

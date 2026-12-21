@@ -22,9 +22,10 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 
 ## 代码结构
 
-- `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
+- `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex|kettu] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
 - `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
-- `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验。
+- `src/kettu/launch.ts`：只读 Kettu 本机项目登记，已注册且未归档的项目发送 `kettu://project` Deep Link，未注册或已归档时弹窗提示，不激活 Kettu；不代写 Kettu 状态。
+- `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验；kettu 模式无配置项。
 - `src/rex/launch.ts`：在本机 Rex 工作区的所有分组中按 pane 的当前目录匹配项目；匹配就复用，没有匹配才在 `alaunch` 分组一次创建整个布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
 - `src/rex/app.ts`：核对本机工作区，等待 Mac 客户端，通过 Rex 自己的动作选中标签和 pane。
@@ -33,7 +34,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
 - `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
 - `examples/config.toml`：完整的最小用户配置，不含个人命令。
-- `test/`：配置、CLI 与发布规则测试；`test/rex.test.js` 使用 fake binary 验证 Rex 流程，不运行真实 AI。
+- `test/`：配置、CLI 与发布规则测试；`test/rex.test.js` 使用 fake binary 验证 Rex 流程，不运行真实 AI；`test/kettu.test.js` 用 fake `open` 和 `osascript` 验证登记匹配、Deep Link 与分支提示，不触发真实 GUI。
 - `scripts/archive.ts`：归档内容清单（运行文件与说明文档）、目录快照复制、归档自检与 SHA-256 校验；打包与发布共用。
 - `scripts/package.ts`：生成发布归档与 SHA-256 并自检，不修改 Formula、不触网。
 - TypeScript 文件互相导入时使用 `.ts` 扩展名：Node 24 直接执行源码，tsc 编译时改写为 `.js`。发布归档中的 `bin` 仍指向编译产物。
@@ -48,7 +49,18 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 ## 本地调试
 
-交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。交互测试使用临时项目目录、配置和单独的 Rex 测试分组；无匹配时新 tab 会建在 `alaunch` 分组。只操作本次测试创建的标签，不选择个人工作区里的现有标签。
+交互验收不需要编译、commit/push 或 Homebrew。按 README 安装依赖后，在仓库根目录以 `mise exec -- npx --offline alaunch rex /path/to/project` 运行当前源码。交互测试使用临时项目目录、配置和单独的 Rex 测试分组；无匹配时新 tab 会建在 `alaunch` 分组。只操作本次测试创建的标签，不选择个人工作区里的现有标签。kettu 模式验收用已注册与未注册目录各跑一次，核对 `opened` / `unregistered` 输出与 Kettu 跳转，不修改 Kettu 项目登记。
+
+### Kettu 项目预检的替换条件
+
+[项目 Deep Link](https://github.com/KettuAI/Kettu/issues/7361) 负责导航，不负责注册，也不向调用方回报项目是否命中。直接执行 `open -a Kettu` 只会置前旧窗口，IDE 又可能隐藏 stderr。因此 `src/kettu/launch.ts` 暂时通过 `projects.json` 预检，并在失败时弹窗。不要写回内部文件，也不要另读会话列表来模拟 [Kettu 的会话选择](https://github.com/KettuAI/Kettu/blob/v0.1.90/src/shared/deep-links.ts#L355-L380)。
+
+以 Kettu 0.1.90 为核对基线：插件有 [`projects.add`](https://github.com/KettuAI/Kettu/issues/6792)，但普通脚本不能直接调用；Bot 的 `register_project` 也不对 External MCP 开放。`kettu agents run` 会启动任务，不能用来代替注册。跟踪 [#3527 的本机脚本注册需求](https://github.com/KettuAI/Kettu/issues/3527#issuecomment-7935476119)，其中 `projects ensure` 是提案，不是现有命令。
+
+- **能按路径查询时**：核实最低支持版本及主目录、共享关联目录和归档状态的解析规则。用官方返回的主目录构造链接，移除内部文件路径、解析和本地匹配逻辑。
+- **能独立注册时**：只在明确未注册时请求添加，按 Kettu 的授权流程等待项目可导航后再跳转。取消、超时或已归档时停止，不启动 Agent、不发送消息。只有原生入口能在 IDE 调用时显示失败原因，才撤掉相应弹窗。
+
+替换时同步更新 README 和 `test/kettu.test.js`。除下方交互验收外，复测共享目录、首次注册、重复点击、取消和超时，确认不会重复注册或跳到无关会话。
 
 ## 验证范围
 
@@ -64,6 +76,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 6. Rex 在非 `alaunch` 的测试分组里也能复用项目；不同分组的多个 tab 在同一优先级命中时报错，不创建新 tab。完全未命中时新 tab 应建在 `alaunch`，并在该分组尚不存在的测试环境验证自动创建。
 7. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口、已有窗口在后台/最小化/其他 Space，以及多个原生窗口时切到正确标签；确认新开和复用都不会切换全屏；Remote Control 未开启或客户端选择不明确时给出错误。
 8. 关闭唯一匹配的项目标签后再次运行只初始化一次；创建失败不重试，置前失败后下一次按实时目录查找。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
+9. kettu 模式：已注册且未归档项目输出 `opened`，单独观察 Kettu 是否激活并聚焦最近更新的可用会话；未注册与已归档目录输出 `unregistered`、显示带路径的添加或恢复提示，关闭后退出码为 1，不激活无关窗口；`default = "kettu"` 无需配置节；Kettu 未安装或状态文件缺失时报错。
 
 涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对工作区身份、原 tab ID、布局和初始化命令计数；错误 Server 占用本机 socket 时，确认拒绝且不新建标签。
 

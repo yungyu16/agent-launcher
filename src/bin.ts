@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { configPath, loadConfig, type LaunchConfig } from './config.ts';
 import { launchIterm } from './iterm/launch.ts';
+import { launchKettu } from './kettu/launch.ts';
 import { launchRex } from './rex/launch.ts';
 import manifest from '#package' with { type: 'json' };
 
-const help = `按项目目录打开或复用终端工作空间。
+const help = `按项目目录打开或复用工作空间。
 
-用法: alaunch [iterm|rex] [项目目录] [选项]
-模式: iterm（iTerm2 原生分屏）或 rex（Rex 工作空间）。
+用法: alaunch [iterm|rex|kettu] [项目目录] [选项]
+模式: iterm（iTerm2 原生分屏）、rex（Rex 工作空间）或 kettu（跳转 Kettu 项目会话）。
 省略模式时使用配置中的 default，未配置则为 iTerm2；项目目录默认为当前目录。
 
 选项:
@@ -23,9 +24,10 @@ const help = `按项目目录打开或复用终端工作空间。
 示例:
   alaunch
   alaunch rex ~/Code/project
+  alaunch kettu ~/Code/project
   alaunch iterm --config ./alaunch.toml
 
-需要 Node.js 24；启动终端仅支持 macOS。`;
+需要 Node.js 24；启动终端仅支持 macOS；kettu 模式另需 Kettu 0.1.86 或更新版本。`;
 
 function projectDirectory(path: string): string {
     const project = realpathSync(path);
@@ -55,7 +57,7 @@ export function parseRequest(args: string[]): (LaunchConfig & { project: string 
         return;
     }
     const [first, ...rest] = positionals;
-    const mode = first === 'iterm' || first === 'rex' ? first : undefined;
+    const mode = first === 'iterm' || first === 'rex' || first === 'kettu' ? first : undefined;
     const directories = mode ? rest : positionals;
     if (directories.length > 1) throw new Error('只能指定一个项目目录；参见 alaunch --help');
     const project = projectDirectory(directories[0] ?? process.cwd());
@@ -70,9 +72,11 @@ if (import.meta.main) {
         if (request) {
             if (process.platform !== 'darwin') throw new Error('仅支持 macOS');
             const result =
-                request.mode === 'iterm'
-                    ? launchIterm(request.project, request.config)
-                    : launchRex(request.project, request.config);
+                request.mode === 'kettu'
+                    ? launchKettu(request.project)
+                    : request.mode === 'iterm'
+                      ? launchIterm(request.project, request.config)
+                      : launchRex(request.project, request.config);
             process.exitCode = await result;
         }
     } catch (error) {
