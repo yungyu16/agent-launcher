@@ -52,7 +52,7 @@ const alertScript = `on run argv
     display alert (item 1 of argv) message (item 2 of argv) as warning buttons {"知道了"} giving up after 15
 end run`;
 
-function reportFailure(title: string, message: string, env: NodeJS.ProcessEnv): number {
+function showFailure(title: string, message: string, env: NodeJS.ProcessEnv): number {
     console.error(`${title}：${message}`);
     const result = spawnSync('osascript', ['-e', alertScript, title, message], {
         env,
@@ -64,13 +64,19 @@ function reportFailure(title: string, message: string, env: NodeJS.ProcessEnv): 
 }
 
 // 会话选择交给 Kettu；open 成功只表示系统接受了链接，不代表窗口已切换。
+function openKettuProject(projectDir: string, env: NodeJS.ProcessEnv): string | undefined {
+    const result = spawnSync('open', [kettuProjectLink(projectDir)], { env, stdio: 'inherit' });
+    if (result.status === 0) return undefined;
+    return result.error?.message ?? '请确认已安装 Kettu 0.1.86 或更新版本。';
+}
+
 export function launchKettu(projectDir: string, options: Options = {}): number {
     const home = options.home ?? homedir();
     const env = options.env ?? process.env;
     const path = kettuProjectsPath(home);
     const projects = readKettuProjects(path);
     if (projects === null) {
-        return reportFailure(
+        return showFailure(
             '无法读取 Kettu 项目列表',
             `请确认 Kettu 已安装并启动过，再检查项目登记文件。\n\n${path}`,
             env,
@@ -82,14 +88,13 @@ export function launchKettu(projectDir: string, options: Options = {}): number {
     if (!existing || existing.archivedAt !== undefined) {
         console.log('unregistered');
         return existing
-            ? reportFailure('Kettu 项目已归档', `请在 Kettu 中恢复该项目后重试。\n\n${projectDir}`, env)
-            : reportFailure('Kettu 项目未注册', `请在 Kettu 侧边栏添加以下目录后重试。\n\n${projectDir}`, env);
+            ? showFailure('Kettu 项目已归档', `请在 Kettu 中恢复该项目后重试。\n\n${projectDir}`, env)
+            : showFailure('Kettu 项目未注册', `请在 Kettu 侧边栏添加以下目录后重试。\n\n${projectDir}`, env);
     }
 
-    const result = spawnSync('open', [kettuProjectLink(projectDir)], { env, stdio: 'inherit' });
-    if (result.status !== 0) {
-        const reason = result.error?.message ?? '请确认已安装 Kettu 0.1.86 或更新版本。';
-        return reportFailure('无法打开 Kettu 项目', `${reason}\n\n${projectDir}`, env);
+    const openError = openKettuProject(projectDir, env);
+    if (openError !== undefined) {
+        return showFailure('无法打开 Kettu 项目', `${openError}\n\n${projectDir}`, env);
     }
     console.log('opened');
     return 0;

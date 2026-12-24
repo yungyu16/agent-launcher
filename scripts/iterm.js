@@ -6,13 +6,13 @@ function run([projectDir, ...commands]) {
     // 创建标签和分屏前先激活应用，保留原生入口的前台初始化时序。
     iterm.activate();
     const windows = iterm.windows();
-    const existing = findTab(windows, projectDir);
-    const target = existing ?? createTab(iterm, windows[0], projectDir, commands);
-    showTab(iterm, target);
+    const existing = findProjectTab(windows, projectDir);
+    const target = existing ?? createProjectTab(iterm, windows[0], projectDir, commands);
+    focusTab(iterm, target);
     return existing ? 'reused' : 'created';
 }
 
-function findTab(windows, projectDir) {
+function findProjectTab(windows, projectDir) {
     const matchesProject = (session) => session.variable({ named: 'session.path' }) === projectDir;
     const matches = [];
     const remainingTabs = [];
@@ -52,14 +52,14 @@ function focusedSession(tab) {
     }
 }
 
-function createTab(iterm, existingWindow, projectDir, commands) {
+function createProjectTab(iterm, existingWindow, projectDir, commands) {
     const window = existingWindow ?? iterm.createWindowWithDefaultProfile();
     const tab = existingWindow ? window.createTabWithDefaultProfile() : window.currentTab();
-    initializePanels(tab.currentSession(), projectDir, commands);
+    initializeProjectPanels(tab.currentSession(), projectDir, commands);
     return { window, tab };
 }
 
-function initializePanels(firstSession, projectDir, commands) {
+function initializeProjectPanels(firstSession, projectDir, commands) {
     const sessions = [firstSession];
     if (commands.length === 4) {
         // 先分上下两行，再左右分列；命令按左上、右上、左下、右下写入。
@@ -81,7 +81,7 @@ function initializePanels(firstSession, projectDir, commands) {
     }
 }
 
-function showTab(iterm, { window, tab, sessionToSelect }) {
+function focusTab(iterm, { window, tab, sessionToSelect }) {
     window.select();
     tab.select();
     sessionToSelect?.select();

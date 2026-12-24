@@ -35,7 +35,20 @@ function projectDirectory(path: string): string {
     return project;
 }
 
-export function parseRequest(args: string[]): (LaunchConfig & { project: string }) | undefined {
+type LaunchRequest = LaunchConfig & { project: string };
+
+async function launchRequest(request: LaunchRequest): Promise<number> {
+    switch (request.mode) {
+        case 'kettu':
+            return launchKettu(request.project);
+        case 'iterm':
+            return launchIterm(request.project, request.config);
+        case 'rex':
+            return launchRex(request.project, request.config);
+    }
+}
+
+export function parseRequest(args: string[]): LaunchRequest | undefined {
     if (process.versions.node.split('.')[0] !== '24')
         throw new Error(`需要 Node.js 24，当前为 ${process.version}；请通过 nvm 或 mise 切换`);
     const { values, positionals } = parseArgs({
@@ -71,13 +84,7 @@ if (import.meta.main) {
         const request = parseRequest(process.argv.slice(2));
         if (request) {
             if (process.platform !== 'darwin') throw new Error('仅支持 macOS');
-            const result =
-                request.mode === 'kettu'
-                    ? launchKettu(request.project)
-                    : request.mode === 'iterm'
-                      ? launchIterm(request.project, request.config)
-                      : launchRex(request.project, request.config);
-            process.exitCode = await result;
+            process.exitCode = await launchRequest(request);
         }
     } catch (error) {
         console.error(`错误: ${error instanceof Error ? error.message : String(error)}`);

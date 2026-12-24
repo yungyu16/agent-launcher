@@ -18,8 +18,24 @@ export type LaunchConfig =
     { mode: 'iterm'; config: ItermConfig } | { mode: 'rex'; config: RexConfig } | { mode: 'kettu' };
 
 // 配置名称和命令都允许内部空格，但不能包含控制字符。
-function isValidName(value: unknown): value is string {
+function isValidText(value: unknown): value is string {
     return typeof value === 'string' && value.trim() !== '' && !/[\x00-\x1f\x7f]/.test(value);
+}
+
+function sectionValues(data: Record<string, unknown>, mode: Mode): Record<string, unknown> {
+    const section = data[mode];
+    return section && typeof section === 'object' ? (section as Record<string, unknown>) : {};
+}
+
+function readCommands(values: Record<string, unknown>, mode: 'iterm' | 'rex'): string[] {
+    const commands = values.commands;
+    if (!Array.isArray(commands) || commands.some((command) => !isValidText(command))) {
+        throw new Error(`[${mode}].commands 必须是非空命令组成的数组`);
+    }
+    if (commands.length < 1 || commands.length > 4) {
+        throw new Error(`${mode} 需要 1～4 个命令`);
+    }
+    return commands;
 }
 
 export function configPath(env: NodeJS.ProcessEnv = process.env, home = homedir()) {
@@ -42,19 +58,11 @@ export function validateConfig(data: Record<string, unknown>, explicitMode?: Mod
         return { mode };
     }
     // 只校验当前模式，允许配置文件仅声明所用的终端。
-    const section = data[mode];
-    const values = section && typeof section === 'object' ? (section as Record<string, unknown>) : {};
-    const commands = values.commands;
-    // 命令会写进终端，统一用名称规则：非空且不含控制字符，避免注入终端控制序列。
-    if (!Array.isArray(commands) || commands.some((c) => !isValidName(c))) {
-        throw new Error(`[${mode}].commands 必须是非空命令组成的数组`);
-    }
-    if (commands.length < 1 || commands.length > 4) {
-        throw new Error(`${mode} 需要 1～4 个命令`);
-    }
+    const values = sectionValues(data, mode);
+    const commands = readCommands(values, mode);
     if (mode === 'rex') {
         const client = values.client;
-        if (client !== undefined && !isValidName(client))
+        if (client !== undefined && !isValidText(client))
             throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
         return { mode, config: { commands, ...(client === undefined ? {} : { client }) } };
     }
