@@ -1,6 +1,6 @@
 {
     "name": "agent-launcher",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "private": true,
     "description": "Project workspaces in iTerm2, Rex, or Kettu",
     "type": "module",
