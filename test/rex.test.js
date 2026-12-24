@@ -82,10 +82,6 @@ const windows = {
     showSession(sessionId) {
         record('show', sessionId);
         if (options.failShow) throw new Error('focus denied');
-        return options.windowed ? 'windowed' : 'fullscreen';
-    },
-    waitForFullscreen(sessionId) {
-        record('fullscreen', sessionId);
     },
 };
 try {
@@ -221,7 +217,6 @@ function written(command) {
 }
 
 const select = reply('do session.select');
-const fullscreen = reply('do client.window.fullscreen.toggle');
 const focus = reply('api session.focus_block');
 const created = reply('api session.new_window', { window_id: windowId });
 
@@ -352,45 +347,6 @@ for (const [index, layout] of layoutCases.entries()) {
         });
     });
 }
-
-test('新建 tab 且窗口非全屏时，选中项目后切换一次全屏', () => {
-    fixture(({ project, invoke }) => {
-        const result = invoke(
-            [
-                server(),
-                clients(),
-                sessions([]),
-                createdSession('pane:new'),
-                select,
-                fullscreen,
-                ...readyPane(project),
-                written(config.commands[0]),
-            ],
-            { windowed: true, configuration: { commands: [config.commands[0]] } },
-        );
-        succeeded(result, 'created');
-        assert.deepEqual(
-            result.windows.map(({ event }) => event),
-            ['open', 'show', 'fullscreen'],
-        );
-        assert.equal(result.calls.filter(({ name }) => name === fullscreen.command).length, 1);
-    });
-});
-
-test('复用已有 tab 且窗口非全屏时，同样确保进入全屏', () => {
-    fixture(({ project, invoke }) => {
-        const result = invoke(
-            [...ready(), view(tab(windowId, 'pane:a', [pane('pane:a')])), at(project), select, fullscreen],
-            { windowed: true },
-        );
-        succeeded(result, 'reused');
-        assert.deepEqual(
-            result.windows.map(({ event }) => event),
-            ['open', 'show', 'fullscreen'],
-        );
-        assert.equal(result.calls.filter(({ name }) => name === fullscreen.command).length, 1);
-    });
-});
 
 test('pane 尺寸没有 desired 时继续等待，不提前写入命令', () => {
     fixture(({ project, invoke }) => {

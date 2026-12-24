@@ -32,13 +32,6 @@ function windowFixture({ sessions = [], current = () => null } = {}) {
         },
         $: {
             NSWorkspace: { sharedWorkspace: { frontmostApplication: { bundleIdentifier: bundleId } } },
-            NSScreen: {
-                screens: {
-                    count: 1,
-                    objectAtIndex: () => ({ deviceDescription: { objectForKey: () => ({ unsignedIntValue: 1 }) } }),
-                },
-            },
-            CGDisplayBounds: () => ({ origin: { x: 20, y: 50 }, size: { width: 900, height: 700 } }),
             NSRunningApplication: {
                 runningApplicationsWithBundleIdentifier: () => ({
                     count: 1,

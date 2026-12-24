@@ -121,9 +121,8 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
         hostId,
         clientId: client,
         showTab({ sessionId, windowId, focusBlockId }): void {
-            let windowState: 'fullscreen' | 'windowed';
             try {
-                windowState = windows.showSession(sessionId);
+                windows.showSession(sessionId);
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 const detail = /\(-174[34]\)/.test(message)
@@ -143,18 +142,8 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
             if (focusBlockId) {
                 cli.call('session.focus_block', { session_id: sessionId, block_id: focusBlockId });
             }
-            // 每次置前后确保窗口全屏：已全屏则不动，避免 toggle 反而退出全屏。
-            if (windowState === 'windowed') {
-                try {
-                    cli.execute(['do', '-C', client, 'client.window.fullscreen.toggle']);
-                    windows.waitForFullscreen(sessionId);
-                } catch (error) {
-                    throw new Error(
-                        `Rex 项目标签已选中，但窗口未进入全屏：${error instanceof Error ? error.message : String(error)}`,
-                        { cause: error },
-                    );
-                }
-            }
+            // 有意不干预窗口全屏：Rex 只暴露不幂等的 client.window.fullscreen.toggle，且无可读全屏状态；
+            // 外部按窗口边界判断会在多窗口下取错窗口、把全屏误判为非全屏而反而退出全屏。全屏由 Rex 自身管理。
         },
     };
 }
