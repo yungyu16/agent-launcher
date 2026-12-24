@@ -168,13 +168,23 @@ function projectLayout(projectDir: string, panes: number): Layout {
 
 // pane 已被 App 接管、App 请求的尺寸已生效，且 zsh 已接管前台（不再停在 login）。
 // Rex 的 shell block 不带 size 时以 80x24 启动，全屏程序在此时进备用屏会被后来的 resize 打乱。
-function paneReady(cli: RexCli, sessionId: string, blockId: string, projectDir: string, clientId: string): boolean {
-    const size = cli.callBlock('size', sessionId, blockId);
+function paneReady(
+    cli: RexCli,
+    sessionId: string,
+    blockId: string,
+    projectDir: string,
+    clientId: string,
+    timeout: number,
+): boolean {
+    const startedAt = Date.now();
+    const size = cli.callBlock('size', sessionId, blockId, timeout);
     if (size.owner !== clientId) return false;
     const desired = list(size.desired ?? [], 'block size desired');
+    if (desired.length === 0) return false;
     const settled = desired.every((entry) => entry.columns === size.columns && entry.rows === size.rows);
     if (!settled) return false;
-    const foreground = cli.callBlock('process', sessionId, blockId).foreground;
+    const remaining = Math.max(1, timeout - (Date.now() - startedAt));
+    const foreground = cli.callBlock('process', sessionId, blockId, remaining).foreground;
     if (foreground == null || typeof foreground !== 'object' || Array.isArray(foreground)) return false;
     const program = foreground as Json;
     return program.cwd === projectDir && program.name !== 'login';
@@ -189,10 +199,14 @@ async function startCommands(
     commands: string[],
 ): Promise<void> {
     for (const [index, blockId] of tab.blockIds.entries()) {
+        const deadline = Date.now() + requestTimeout;
         await waitForReady(
-            Date.now() + requestTimeout,
+            deadline,
             `等待 Rex pane 接管就绪超时，请检查 Rex 窗口是否已显示；命令 ${commands[index]} 未启动`,
-            () => (paneReady(cli, tab.sessionId, blockId, projectDir, app.clientId) ? true : undefined),
+            () => {
+                const remaining = Math.max(1, deadline - Date.now());
+                return paneReady(cli, tab.sessionId, blockId, projectDir, app.clientId, remaining) ? true : undefined;
+            },
         );
     }
     for (const [index, blockId] of tab.blockIds.entries()) {

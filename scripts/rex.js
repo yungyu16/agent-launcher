@@ -11,8 +11,12 @@ function run([action, sessionId]) {
         return;
     }
     if (action === 'wait-front') {
-        waitForFront(sessionId);
-        return;
+        const window = waitForWindow(sessionId, () => true, 'Rex 目标分组未在前台显示');
+        return isFullscreen(window) ? 'fullscreen' : 'windowed';
+    }
+    if (action === 'wait-fullscreen') {
+        waitForWindow(sessionId, isFullscreen, 'Rex 目标分组的首窗未进入全屏');
+        return 'fullscreen';
     }
     throw new Error(`未知的 Rex 窗口操作：${action}`);
 }
@@ -60,11 +64,34 @@ function isSessionInFront(sessionId) {
     );
 }
 
-function waitForFront(sessionId) {
+function activeWindow(sessionId) {
+    if (!isSessionInFront(sessionId)) return undefined;
+    return windows().find((item) => item.kCGWindowIsOnscreen);
+}
+
+function waitForWindow(sessionId, predicate, failure) {
     const deadline = Date.now() + 4000;
     do {
-        if (isSessionInFront(sessionId)) return;
+        const window = activeWindow(sessionId);
+        if (window && predicate(window)) return window;
         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05));
     } while (Date.now() < deadline);
-    throw new Error('Rex 目标分组未在前台显示');
+    throw new Error(failure);
+}
+
+function isFullscreen(window) {
+    const bounds = window.kCGWindowBounds;
+    const screens = $.NSScreen.screens;
+    for (let i = 0; i < Number(screens.count); i++) {
+        const id = screens.objectAtIndex(i).deviceDescription.objectForKey('NSScreenNumber').unsignedIntValue;
+        const { origin, size } = $.CGDisplayBounds(id);
+        if (
+            bounds.X === origin.x &&
+            bounds.Y === origin.y &&
+            bounds.Width === size.width &&
+            bounds.Height === size.height
+        )
+            return true;
+    }
+    return false;
 }

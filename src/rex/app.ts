@@ -112,8 +112,8 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
     const client = await waitForReady(
         deadline,
         selectedClient
-            ? `等待指定的 Rex Mac 客户端 ${selectedClient} 连接超时`
-            : '未找到已连接的 Rex Mac 客户端，请打开 Rex.app',
+            ? `等待指定的 Rex Mac 客户端 ${selectedClient} 连接超时，请确认客户端仍在线`
+            : '未找到已连接的 Rex Mac 客户端，请确认 Rex.app 已打开并开启 Remote Control',
         (remaining) => findLocalClient(cli, remaining, selectedClient),
     );
 
@@ -121,8 +121,9 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
         hostId,
         clientId: client,
         showTab({ sessionId, windowId, focusBlockId }): void {
+            let windowState: 'fullscreen' | 'windowed';
             try {
-                windows.showSession(sessionId);
+                windowState = windows.showSession(sessionId);
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 const detail = /\(-174[34]\)/.test(message)
@@ -141,6 +142,18 @@ export async function connectRexApp(cli: RexCli, selectedClient?: string, window
             ]);
             if (focusBlockId) {
                 cli.call('session.focus_block', { session_id: sessionId, block_id: focusBlockId });
+            }
+            // 每次置前后确保窗口全屏：已全屏则不动，避免 toggle 反而退出全屏。
+            if (windowState === 'windowed') {
+                try {
+                    cli.execute(['do', '-C', client, 'client.window.fullscreen.toggle']);
+                    windows.waitForFullscreen(sessionId);
+                } catch (error) {
+                    throw new Error(
+                        `Rex 项目标签已选中，但窗口未进入全屏：${error instanceof Error ? error.message : String(error)}`,
+                        { cause: error },
+                    );
+                }
             }
         },
     };

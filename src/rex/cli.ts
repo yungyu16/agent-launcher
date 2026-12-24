@@ -9,7 +9,7 @@ export interface RexCli {
     execute(args: string[], timeout?: number): string;
     query(args: string[], timeout?: number): Json;
     call(method: string, args: Json, timeout?: number): Json;
-    callBlock(method: string, sessionId: string, blockId: string): Json;
+    callBlock(method: string, sessionId: string, blockId: string, timeout?: number): Json;
     writeBlock(sessionId: string, blockId: string, data: string): Json;
 }
 
@@ -114,8 +114,11 @@ export function createRexCli(project: string): RexCli {
         );
     }
 
-    function callBlock(method: string, sessionId: string, blockId: string): Json {
-        return parseResponse(execute(['block', 'call', '-s', sessionId, '-b', blockId, method]), `block ${method}`);
+    function callBlock(method: string, sessionId: string, blockId: string, timeout?: number): Json {
+        return parseResponse(
+            execute(['block', 'call', '-s', sessionId, '-b', blockId, method], timeout),
+            `block ${method}`,
+        );
     }
 
     // write 原样发送给定文本，不追加换行；需要执行命令时由调用方自己带上 \n。
