@@ -113,11 +113,14 @@ GitHub Actions 的 **Release** 工作流全部成功后，默认分支会增加�
 
 ### 自动化顺序与权限
 
-1. **verify**：复用 CI，核对 tag/版本，执行格式、类型、测试、JXA 编译，并验证独立发布归档。
-2. **publish**：在干净构建后生成 `.tar.gz` 和 `.sha256`，解包到临时目录验证 CLI 版本、帮助、配置错误路径和必需资源，再创建草稿 Release、上传资产并正式发布。
-3. **formula**：发布成功后，通过 GitHub Contents API 更新默认分支的 Formula URL/SHA。按文件 SHA 做冲突检查，发生并发冲突时重新读取；已是更高版本时不降级，同版本不同 SHA 时拒绝覆盖。
+Release 为单个 job（ubuntu），一次搭环境后顺序执行，避免多 job 重复 checkout/mise/调度，归档只打包一次：
 
-工作流默认只有 `contents: read`；只有 publish/formula 两个 job 获得 `contents: write`。使用仓库内置 `GITHUB_TOKEN`，不需要个人访问令牌。若以后为默认分支设置禁止机器人直写的保护规则，Formula 回写会失败，需要调整为 PR 审核流程；不会绕过保护规则。
+1. **校验与测试**：核对 tag/版本，执行格式、类型、测试，并用 `node --check` 校验 JXA 语法。
+2. **打包**：`npm test` 已构建 dist，直接生成 `.tar.gz` 和 `.sha256`，解包到临时目录验证 CLI 版本、帮助、配置错误路径和必需资源。
+3. **publish**：创建草稿 Release、上传资产并正式发布。
+4. **formula**：发布成功后，通过 GitHub Contents API 更新默认分支的 Formula URL/SHA。按文件 SHA 做冲突检查，发生并发冲突时重新读取；已是更高版本时不降级，同版本不同 SHA 时拒绝覆盖。
+
+工作流默认只有 `contents: read`；release job 获得 `contents: write`。使用仓库内置 `GITHUB_TOKEN`，不需要个人访问令牌。若以后为默认分支设置禁止机器人直写的保护规则，Formula 回写会失败，需要调整为 PR 审核流程；不会绕过保护规则。
 
 Formula 更新在资产正式可下载后发生，避免 Tap 先指向尚未上传的文件。由 `GITHUB_TOKEN` 写回的 Formula 提交不依赖再次触发 CI来完成发布；核心产物已在前置步骤验证。
 
@@ -137,7 +140,7 @@ mise exec -- npm run release
 - tag/版本或测试失败：不发布、不更新 Formula。修复代码后使用新的版本/tag，不移动已发布 tag。
 - 网络临时失败：可在 Actions 页面重跑失败的 job。
 - Release 已存在：重新下载原资产并校验，使用原 SHA 恢复后续步骤，不覆盖同版本资产。已完整上传的草稿可继续发布；草稿缺少资产或校验失败时停止，由维护者检查，不能把损坏资产当成成功发布。
-- Formula 回写失败：已发布 Release 保留，用户仍使用旧 Formula；重跑 formula job 即可，不需要重新打包。
+- Formula 回写失败：已发布 Release 保留，用户仍使用旧 Formula；重跑 release job 即可，不需要重新打包。
 - 旧 tag 重跑：可以保留对应 Release，但不会把 Formula 从新版本降回旧版本。
 - 功能回滚：优先回退源码后发布更高的补丁版本。需要紧急恢复旧 Formula 时由维护者显式操作，不通过重跑旧工作流绕过防降级规则。
 

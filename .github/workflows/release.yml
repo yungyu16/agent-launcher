@@ -5,40 +5,37 @@ on:
 permissions:
     contents: read
 jobs:
-    verify:
-        uses: ./.github/workflows/ci.yml
-    publish:
-        needs: verify
+    # 单 job 一次搭环境：校验、测试、打包、发布、回写 Formula 顺序执行，
+    # 避免多 job 各自 checkout/mise/调度的重复开销，归档也只打包一次。
+    release:
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 20
         permissions:
             contents: write
-        outputs:
-            version: ${{ steps.release.outputs.version }}
-            checksum: ${{ steps.release.outputs.checksum }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+            - name: Validate release tag
+              run: node scripts/publish.ts check-tag
             - run: npm ci --ignore-scripts
-            - run: npm run release
+            - run: npm run format:check
+            - run: npm test
+            - name: Syntax-check automation scripts
+              run: |
+                  node --check scripts/iterm.js
+                  node --check scripts/rex.js
+            # npm test 已构建 dist，直接打包，不重复 build。
+            - name: Package verified release assets
+              run: node scripts/package.ts
             - id: release
-              name: Publish verified release assets
+              name: Publish release assets
               env:
                   GH_TOKEN: ${{ github.token }}
               run: node scripts/publish.ts publish
-    formula:
-        needs: publish
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-            - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
             - name: Update default branch Formula
               env:
                   GH_TOKEN: ${{ github.token }}
                   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-                  RELEASE_VERSION: ${{ needs.publish.outputs.version }}
-                  RELEASE_CHECKSUM: ${{ needs.publish.outputs.checksum }}
+                  RELEASE_VERSION: ${{ steps.release.outputs.version }}
+                  RELEASE_CHECKSUM: ${{ steps.release.outputs.checksum }}
               run: node scripts/publish.ts update-formula "$RELEASE_VERSION" "$RELEASE_CHECKSUM"
