@@ -40,7 +40,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - TypeScript 文件互相导入时使用 `.ts` 扩展名：Node 24 直接执行源码，tsc 编译时改写为 `.js`。发布归档中的 `bin` 仍指向编译产物。
 - `scripts/publish.ts`：校验 tag、验证独立归档、发布 Release 和回写 Formula；相关纯校验函数在同一文件内，测试直接导入，不触发文件读取或网络操作。
 
-macOS 自带 `osascript` / `osacompile` 和 Shell 用于系统集成，不通过版本管理器安装。用 `osacompile` 检查两个脚本的语法：
+CI 与发布跑在 Linux（ubuntu）上，不依赖 macOS runner：JXA 脚本用 `node --check` 做语法门禁，逻辑由 vm 沙箱测试覆盖。`osacompile` 是 macOS 独有的编译检查，保留为本地发布前手动校验（macOS 自带 `osascript` / `osacompile`，不通过版本管理器安装）：
 
 ```sh
 osacompile -l JavaScript -o /tmp/agent-launcher-iterm.scpt scripts/iterm.js
@@ -64,7 +64,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 ## 验证范围
 
-自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、目录匹配和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 还编译 JXA；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
+自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、目录匹配和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 在 Linux 上用 `node --check` 校验 JXA 语法、vm 测试跑其逻辑；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
 
 发布前使用隔离的测试目录和 Rex 测试分组进行交互验收；iTerm2 使用应用设置中的默认 Profile：
 

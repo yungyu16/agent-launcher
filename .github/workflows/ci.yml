@@ -8,7 +8,7 @@ permissions:
     contents: read
 jobs:
     test:
-        runs-on: macos-latest
+        runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -19,9 +19,9 @@ jobs:
             - run: npm ci --ignore-scripts
             - run: npm run format:check
             - run: npm test
-            - name: Compile macOS automation scripts
+            - name: Syntax-check automation scripts
               run: |
-                  osacompile -l JavaScript -o /tmp/iterm.scpt scripts/iterm.js
-                  osacompile -l JavaScript -o /tmp/rex.scpt scripts/rex.js
+                  node --check scripts/iterm.js
+                  node --check scripts/rex.js
             - name: Verify distributable
               run: npm run release
