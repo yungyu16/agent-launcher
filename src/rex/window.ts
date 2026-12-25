@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export interface RexWindowControl {
-    openIfNeeded(): void;
+    // 返回本次是否因没有原生窗口而拉起了 App（冷启动）。
+    openIfNeeded(): boolean;
     showSession(sessionId: string): void;
 }
 
@@ -45,7 +46,9 @@ function runWindowScript(action: 'has-window' | 'show-session' | 'wait-front', .
 
 export const macRexWindow: RexWindowControl = {
     openIfNeeded() {
-        if (runWindowScript('has-window') === 'no') runMacCommand('/usr/bin/open', ['-b', bundleId]);
+        if (runWindowScript('has-window') === 'yes') return false;
+        runMacCommand('/usr/bin/open', ['-b', bundleId]);
+        return true;
     },
     showSession(sessionId) {
         runWindowScript('show-session', sessionId);

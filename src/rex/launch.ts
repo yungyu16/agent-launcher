@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { RexConfig } from '../config.ts';
-import { createRexCli, id, list, requestTimeout, type Json, type RexCli } from './cli.ts';
+import { createRexCli, id, list, startupTimeout, type Json, type RexCli } from './cli.ts';
 import { connectRexApp, waitForReady, type RexApp, type RexTabTarget } from './app.ts';
 import type { RexWindowControl } from './window.ts';
 
@@ -27,11 +27,26 @@ export async function launchRex(projectDir: string, config: RexConfig, options: 
     const existing = findTab(cli, sessions, projectDir, app.hostId);
     const created = existing ? undefined : createTab(cli, sessions, projectDir, config.commands);
     const target = existing ?? created!;
-    app.showTab(target);
-    // 先让 App 接管并量好 pane，再启动命令；否则全屏程序在 80x24 下进备用屏后被 resize，App 会停在主屏。
-    if (created) await startCommands(cli, app, created, projectDir, config.commands);
+    try {
+        app.showTab(target);
+        // 先让 App 接管并量好 pane，再启动命令；否则全屏程序在 80x24 下进备用屏后被 resize，App 会停在主屏。
+        if (created) await startCommands(cli, app, created, projectDir, config.commands);
+    } catch (error) {
+        // 新建的 tab 置前或初始化失败就关掉它，避免下次按 cwd 复用到半初始化状态；下次运行重新创建。
+        if (created) closeFailedTab(cli, created);
+        throw error;
+    }
     console.log(existing ? 'reused' : 'created');
     return 0;
+}
+
+// 尽力而为地关闭本次新建但初始化失败的 tab；关闭失败不掩盖原始错误。
+function closeFailedTab(cli: RexCli, tab: CreatedTab): void {
+    try {
+        cli.call('session.close_window', { session_id: tab.sessionId, window_id: tab.windowId });
+    } catch {
+        // 忽略关闭失败，原始错误照常上报。
+    }
 }
 
 function listSessions(cli: RexCli): RexSession[] {
@@ -199,10 +214,10 @@ async function startCommands(
     commands: string[],
 ): Promise<void> {
     for (const [index, blockId] of tab.blockIds.entries()) {
-        const deadline = Date.now() + requestTimeout;
+        const deadline = Date.now() + startupTimeout;
         await waitForReady(
             deadline,
-            `等待 Rex pane 接管就绪超时，请检查 Rex 窗口是否已显示；命令 ${commands[index]} 未启动`,
+            `等待 Rex pane 接管就绪超时；命令 ${commands[index]} 未启动，重试将重新创建该标签`,
             () => {
                 const remaining = Math.max(1, deadline - Date.now());
                 return paneReady(cli, tab.sessionId, blockId, projectDir, app.clientId, remaining) ? true : undefined;

@@ -10,6 +10,7 @@ import {
     type RexCli,
     RexRequestTimeoutError,
     RexServerUnavailableError,
+    startupTimeout,
 } from './cli.ts';
 import { macRexWindow, type RexWindowControl } from './window.ts';
 
@@ -101,9 +102,9 @@ function findLocalClient(cli: RexCli, timeout: number, selectedClient?: string):
 }
 
 export async function connectRexApp(cli: RexCli, selectedClient?: string, windows = macRexWindow): Promise<RexApp> {
-    windows.openIfNeeded();
-    // 服务端和客户端属于同一次启动，共用一份等待预算。
-    const deadline = Date.now() + requestTimeout;
+    const coldStart = windows.openIfNeeded();
+    // 服务端和客户端属于同一次启动，共用一份等待预算；冷启动给足 App 拉起时间，热路径快速失败。
+    const deadline = Date.now() + (coldStart ? startupTimeout : requestTimeout);
     const hostId = await waitForReady(
         deadline,
         '等待 Rex.app 的 Server 就绪超时，请检查 Rex.app 是否正常启动',

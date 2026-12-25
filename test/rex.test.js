@@ -78,6 +78,7 @@ function record(event, sessionId) {
 const windows = {
     openIfNeeded() {
         record('open');
+        return options.openWindow === true;
     },
     showSession(sessionId) {
         record('show', sessionId);
@@ -218,6 +219,7 @@ function written(command) {
 
 const select = reply('do session.select');
 const focus = reply('api session.focus_block');
+const closed = reply('api session.close_window');
 const created = reply('api session.new_window', { window_id: windowId });
 
 function createdIn(groupId, ...blockIds) {
@@ -700,12 +702,25 @@ test('Rex 复用时先显示分组，再选择目标标签，不额外操作窗�
     });
 });
 
-test('已创建但置前失败，下次复用现有 tab 而非重发初始化', () => {
+test('新建后置前失败，关闭本次新建标签，下次重新创建而非复用', () => {
     fixture(({ project, invoke }) => {
-        failed(
-            invoke([...ready(), view(), createdIn(sessionId, 'pane:new-a', 'pane:new-b')], { failShow: true }),
-            /无法显示目标分组.*focus denied/,
+        const result = invoke([...ready(), view(), createdIn(sessionId, 'pane:new-a', 'pane:new-b'), closed], {
+            failShow: true,
+        });
+        failed(result, /无法显示目标分组.*focus denied/);
+        assert.equal(result.calls.filter(({ name }) => name === closed.command).length, 1);
+        // 关闭后下次运行查不到该 tab，重新创建并初始化，不会复用到半初始化状态。
+        succeeded(
+            invoke([
+                ...ready(),
+                view(),
+                createdIn(sessionId, 'pane:new-a', 'pane:new-b'),
+                select,
+                ...readyPane(project),
+                ...readyPane(project),
+                ...config.commands.map((command) => written(command)),
+            ]),
+            'created',
         );
-        succeeded(invoke([...ready(), view(tab(windowId, 'pane:a', [pane('pane:a')])), at(project), select]), 'reused');
     });
 });

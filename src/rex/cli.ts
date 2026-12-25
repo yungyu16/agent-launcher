@@ -14,6 +14,8 @@ export interface RexCli {
 }
 
 export const requestTimeout = 5000;
+// 冷启动（由启动器拉起 Rex.app）与新建 pane 接管就绪的等待预算；App 启动、接管、zsh 起都可能慢。
+export const startupTimeout = 30_000;
 
 export class RexServerUnavailableError extends Error {}
 export class RexRequestTimeoutError extends Error {}
