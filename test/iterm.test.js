@@ -58,7 +58,7 @@ function fixture(windows = [], hotkeys = []) {
             isHotkeyWindow: () => hotkeys.includes(id),
             tabs: () => {
                 assert.ok(!hotkeys.includes(id), '不读取热键窗口的标签');
-                return tabs.map((options, index) => tab(`${id}:${index}`, options));
+                return tabs?.map((options, index) => tab(`${id}:${index}`, options));
             },
             currentTab: () => initialTab,
             createTabWithDefaultProfile(...args) {
@@ -114,6 +114,12 @@ test('只剩热键窗口、手动窗口和拖出的 pane 时，创建一个独�
     assert.deepEqual(pathReads, []);
     assert.deepEqual(calls[2], ['create window with profile', 'Full Screen']);
     assert.deepEqual(marks, [['3:initial', '3']]);
+});
+
+test('忽略标签列表已消失的关闭中窗口', () => {
+    const { calls, run } = fixture([null, [{ panes: [project] }]]);
+    assert.equal(run([project, '', 'one']), 'reused');
+    assert.deepEqual(calls[2], ['select window', 1]);
 });
 
 test('多个有效托管窗口时拒绝猜测和新建', () => {

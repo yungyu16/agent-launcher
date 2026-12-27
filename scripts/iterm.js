@@ -20,9 +20,11 @@ function findManagedWindow(windows) {
         if (window.isHotkeyWindow()) continue;
         // 标记随 pane 移动。只有仍在创建它的窗口里，才能证明该窗口属于启动器。
         const id = String(window.id());
-        const owned = window
-            .tabs()
-            .some((tab) => tab.sessions().some((pane) => pane.variable({ named: ownerVariable }) === id));
+        // 最后一个标签关闭时，窗口可能仍在列表中，但 JXA 已返回空值。
+        const tabs = window.tabs() ?? [];
+        const owned = tabs.some((tab) =>
+            (tab.sessions() ?? []).some((pane) => pane.variable({ named: ownerVariable }) === id),
+        );
         if (!owned) continue;
         if (managed) throw new Error('找到多个 alaunch 托管的 iTerm2 窗口，请先确认保留哪个窗口');
         managed = window;
