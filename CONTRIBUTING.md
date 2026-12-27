@@ -23,7 +23,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 ## 代码结构
 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex|kettu] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
-- `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。
+- `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。用 macOS 的 `O_EXLOCK` 串行执行窗口查找和创建，锁随文件描述符关闭释放。
 - `src/kettu/launch.ts`：只读 Kettu 本机项目登记，已注册且未归档的项目发送 `kettu://project` Deep Link，未注册或已归档时弹窗提示，不激活 Kettu；不代写 Kettu 状态。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验；kettu 模式无配置项。
 - `src/rex/launch.ts`：在本机 Rex 工作区的所有分组中按 pane 的当前目录匹配项目；匹配就复用，没有匹配才在 `alaunch` 分组一次创建整个布局。
@@ -70,7 +70,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 1. 原生 1～4 栏：顺序、cwd、命令执行、新建与复用。
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。
-3. iTerm2 在后台且原活动窗口与目标窗口不同时，新建和复用都应激活目标窗口及 tab，并将键盘焦点交给终端；原生模式分别检查单面板和四分屏。
+3. iTerm2 同目录的手动窗口和 Hotkey Window 不参与复用。并发启动两个项目应只创建一个托管窗口，各自使用独立标签。关闭首个标签后仍能复用其余标签。检查拖出标签不会接管其他窗口，并分别验证单面板和四分屏的焦点。
 4. 配置更新不打断已有进程；初始化失败不重复发送命令。
 5. Rex 1～4 栏的顺序、cwd、首次执行和复用。iTerm2 和 Rex 都要验证：焦点栏优先、无焦点看第一栏、其他栏兜底、同级多个 tab 命中时报错。Rex 的前台命令退出后应回到原 zsh。
 6. Rex 在非 `alaunch` 的测试分组里也能复用项目；不同分组的多个 tab 在同一优先级命中时报错，不创建新 tab。完全未命中时新 tab 应建在 `alaunch`，并在该分组尚不存在的测试环境验证自动创建。

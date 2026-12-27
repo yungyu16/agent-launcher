@@ -7,16 +7,22 @@ const script = readFileSync(new URL('../scripts/iterm.js', import.meta.url), 'ut
 const project = '/tmp/Project';
 
 // 执行真实脚本的编排，但只记录自动化调用，不启动 iTerm2。
-function fixture(windows = []) {
+function fixture(windows = [], hotkeys = []) {
     const calls = [];
     const pathReads = [];
-    function session(id, path) {
+    const marks = [];
+    function session(id, path, owner) {
         return {
             id: () => id,
             variable({ named }) {
+                if (named === 'user.alaunchWindowId') return owner;
                 assert.equal(named, 'session.path');
                 pathReads.push(id);
                 return path;
+            },
+            setVariable({ named, to }) {
+                assert.equal(named, 'user.alaunchWindowId');
+                marks.push([id, to]);
             },
             select: () => calls.push(['select pane', id]),
             splitHorizontallyWithDefaultProfile(...args) {
@@ -32,9 +38,10 @@ function fixture(windows = []) {
             },
         };
     }
-    function tab(id, { panes = [undefined], focused = 0, focusError } = {}) {
+    function tab(id, { panes = [undefined], owners, focused = 0, focusError } = {}) {
         // 模拟两条 JXA 查询返回不同的对象引用，但同一 pane 的 id() 不变。
-        const pane = (index) => session(index === 0 ? id : `${id}/${index}`, panes[index]);
+        const pane = (index) =>
+            session(index === 0 ? id : `${id}/${index}`, panes[index], owners ? owners[index] : id.split(':')[0]);
         return {
             currentSession() {
                 if (focusError) throw focusError;
@@ -47,7 +54,12 @@ function fixture(windows = []) {
     function window(id, tabs) {
         const initialTab = tab(`${id}:initial`);
         return {
-            tabs: () => tabs.map((options, index) => tab(`${id}:${index}`, options)),
+            id: () => id,
+            isHotkeyWindow: () => hotkeys.includes(id),
+            tabs: () => {
+                assert.ok(!hotkeys.includes(id), '不读取热键窗口的标签');
+                return tabs.map((options, index) => tab(`${id}:${index}`, options));
+            },
             currentTab: () => initialTab,
             createTabWithDefaultProfile(...args) {
                 calls.push(['create tab', id, ...args]);
@@ -67,27 +79,47 @@ function fixture(windows = []) {
                 },
                 createWindowWithDefaultProfile(...args) {
                     calls.push(['create window', ...args]);
-                    return window(0, []);
+                    return window(windows.length, []);
                 },
                 createWindowWithProfile(name) {
                     calls.push(['create window with profile', name]);
-                    return window(0, []);
+                    return window(windows.length, []);
                 },
             };
         },
         delay: (seconds) => calls.push(['delay', seconds]),
     });
-    return { calls, pathReads, run };
+    return { calls, pathReads, marks, run };
 }
 
-test('跨窗口精确匹配优先 pane，复用时不重复选择已聚焦 pane', () => {
+test('只在托管窗口匹配，手动窗口同目录不参与，标记可在非首个标签的非焦点 pane 上', () => {
     const { calls, pathReads, run } = fixture([
-        [{ panes: ['/tmp/project'] }, { panes: [project + '/', project] }],
-        [{ panes: ['/tmp/other'] }, { panes: ['/tmp/other', project], focused: 1 }],
+        [{ panes: [project], owners: [] }],
+        [
+            { panes: ['/tmp/other'], owners: [] },
+            { panes: ['/tmp/other', project], owners: ['1'], focused: 1 },
+        ],
     ]);
     assert.equal(run([project, 'Full Screen', 'one']), 'reused');
-    assert.deepEqual(pathReads, ['0:0', '0:1', '1:0', '1:1/1']);
+    assert.deepEqual(pathReads, ['1:0', '1:1/1']);
     assert.deepEqual(calls, [['activate'], ['windows'], ['select window', 1], ['select tab', '1:1'], ['activate']]);
+});
+
+test('只剩热键窗口、手动窗口和拖出的 pane 时，创建一个独立窗口', () => {
+    const { calls, pathReads, marks, run } = fixture(
+        [[{ panes: [project] }], [{ panes: [project], owners: [] }], [{ panes: [project], owners: ['99'] }]],
+        [0],
+    );
+    assert.equal(run([project, 'Full Screen', 'one']), 'created');
+    assert.deepEqual(pathReads, []);
+    assert.deepEqual(calls[2], ['create window with profile', 'Full Screen']);
+    assert.deepEqual(marks, [['3:initial', '3']]);
+});
+
+test('多个有效托管窗口时拒绝猜测和新建', () => {
+    const { calls, run } = fixture([[{}], [{}]]);
+    assert.throws(() => run([project, '', 'one']), /多个 alaunch 托管/);
+    assert.deepEqual(calls, [['activate'], ['windows']]);
 });
 
 for (const [description, focusError] of [
@@ -113,11 +145,13 @@ for (const [description, focusError] of [
 
 test('优先 pane 未命中才查其余 pane，同一标签只选第一个命中', () => {
     const { calls, pathReads, run } = fixture([
-        [{ panes: ['/tmp/other', '/tmp/focused', project, project], focused: 1 }],
-        [{ panes: ['/tmp/other', project + '/'] }],
+        [
+            { panes: ['/tmp/other', '/tmp/focused', project, project], focused: 1 },
+            { panes: ['/tmp/other', project + '/'] },
+        ],
     ]);
     assert.equal(run([project, '', 'one']), 'reused');
-    assert.deepEqual(pathReads, ['0:0/1', '1:0', '0:0', '0:0/2', '1:0/1']);
+    assert.deepEqual(pathReads, ['0:0/1', '0:1', '0:0', '0:0/2', '0:1/1']);
     assert.deepEqual(calls, [
         ['activate'],
         ['windows'],
@@ -133,7 +167,7 @@ for (const [tier, panes] of [
     ['其余 pane', ['/tmp/other', project]],
 ]) {
     test(`${tier} 在不同标签同级命中时报错，不选择也不创建标签`, () => {
-        const { calls, run } = fixture([[{ panes }], [{ panes }]]);
+        const { calls, run } = fixture([[{ panes }, { panes }]]);
         assert.throws(() => run([project, '', 'one']), { message: `项目目录匹配多个 iTerm2 标签：${project}` });
         assert.deepEqual(calls, [['activate'], ['windows']]);
     });
@@ -149,18 +183,19 @@ test('读取焦点遇到其他自动化错误直接报错', () => {
     assert.deepEqual(calls, [['activate'], ['windows']]);
 });
 
-test('已有窗口无匹配项目时，在第一个窗口创建默认 Profile 标签', () => {
-    const { calls, run } = fixture([[{ panes: ['/tmp/other'] }], []]);
+test('项目未命中时只在托管窗口创建默认 Profile 标签，标记新 pane', () => {
+    const { calls, marks, run } = fixture([[{ panes: [project], owners: [] }], [{ panes: ['/tmp/other'] }]]);
     assert.equal(run([project, 'Full Screen', 'one']), 'created');
+    assert.deepEqual(marks, [['1:new', '1']]);
     assert.deepEqual(calls, [
         ['activate'],
         ['windows'],
-        ['create tab', 0],
-        ['write', '0:new', `cd '${project}' && clear`],
+        ['create tab', 1],
+        ['write', '1:new', `cd '${project}' && clear`],
         ['delay', 0.3],
-        ['write', '0:new', 'one'],
-        ['select window', 0],
-        ['select tab', '0:new'],
+        ['write', '1:new', 'one'],
+        ['select window', 1],
+        ['select tab', '1:new'],
         ['activate'],
     ]);
 });
@@ -200,10 +235,14 @@ const layouts = [
 
 for (const { splits, panels } of layouts) {
     test(`没有窗口时使用随默认 Profile 窗口创建的标签：${panels.length} 个面板`, () => {
-        const { calls, run } = fixture();
+        const { calls, marks, run } = fixture();
         const path = '/tmp/带 空格\'"$x`x`*\\;';
         const commands = panels.map((_, index) => `echo '${index}'; printf "$HOME"`);
         assert.equal(run([path, '', ...commands]), 'created');
+        assert.deepEqual(
+            marks,
+            panels.map((id) => [id, '0']),
+        );
         assert.deepEqual(calls, [
             ['activate'],
             ['windows'],

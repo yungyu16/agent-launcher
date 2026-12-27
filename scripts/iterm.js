@@ -1,36 +1,52 @@
 // 由 osascript -l JavaScript 运行（JavaScript for Automation），不是 Node.js 脚本。
+const ownerVariable = 'user.alaunchWindowId';
+
 function run([projectDir, windowProfile, ...commands]) {
     if (commands.length < 1 || commands.length > 4) throw new Error('需要 1～4 个面板命令');
 
     const iterm = Application('com.googlecode.iterm2');
     // 创建标签和分屏前先激活应用，保留原生入口的前台初始化时序。
     iterm.activate();
-    const windows = iterm.windows();
-    const existing = findProjectTab(windows, projectDir);
-    const target = existing ?? createProjectTab(iterm, windows[0], windowProfile, projectDir, commands);
+    const window = findManagedWindow(iterm.windows());
+    const existing = window && findProjectTab(window, projectDir);
+    const target = existing ?? createProjectTab(iterm, window, windowProfile, projectDir, commands);
     focusTab(iterm, target);
     return existing ? 'reused' : 'created';
 }
 
-function findProjectTab(windows, projectDir) {
+function findManagedWindow(windows) {
+    let managed;
+    for (const window of windows) {
+        if (window.isHotkeyWindow()) continue;
+        // 标记随 pane 移动。只有仍在创建它的窗口里，才能证明该窗口属于启动器。
+        const id = String(window.id());
+        const owned = window
+            .tabs()
+            .some((tab) => tab.sessions().some((pane) => pane.variable({ named: ownerVariable }) === id));
+        if (!owned) continue;
+        if (managed) throw new Error('找到多个 alaunch 托管的 iTerm2 窗口，请先确认保留哪个窗口');
+        managed = window;
+    }
+    return managed;
+}
+
+function findProjectTab(window, projectDir) {
     const matchesProject = (session) => session.variable({ named: 'session.path' }) === projectDir;
     const matches = [];
     const remainingTabs = [];
-    for (const window of windows) {
-        for (const tab of window.tabs()) {
-            const focused = focusedSession(tab);
-            const preferred = focused ?? tab.sessions()[0];
-            if (!preferred) continue;
-            if (matchesProject(preferred)) {
-                matches.push({ window, tab, sessionToSelect: focused ? undefined : preferred });
-            } else {
-                remainingTabs.push({ window, tab, preferred });
-            }
+    for (const tab of window.tabs()) {
+        const focused = focusedSession(tab);
+        const preferred = focused ?? tab.sessions()[0];
+        if (!preferred) continue;
+        if (matchesProject(preferred)) {
+            matches.push({ window, tab, sessionToSelect: focused ? undefined : preferred });
+        } else {
+            remainingTabs.push({ tab, preferred });
         }
     }
 
     if (matches.length === 0) {
-        for (const { window, tab, preferred } of remainingTabs) {
+        for (const { tab, preferred } of remainingTabs) {
             // JXA 的对象引用不代表身份；同一个 session 可能通过不同引用返回。
             const preferredId = preferred.id();
             const sessionToSelect = tab
@@ -58,11 +74,11 @@ function createProjectTab(iterm, existingWindow, windowProfile, projectDir, comm
         existingWindow ??
         (windowProfile ? iterm.createWindowWithProfile(windowProfile) : iterm.createWindowWithDefaultProfile());
     const tab = existingWindow ? window.createTabWithDefaultProfile() : window.currentTab();
-    initializeProjectPanels(tab.currentSession(), projectDir, commands);
+    initializeProjectPanels(tab.currentSession(), String(window.id()), projectDir, commands);
     return { window, tab };
 }
 
-function initializeProjectPanels(firstSession, projectDir, commands) {
+function initializeProjectPanels(firstSession, windowId, projectDir, commands) {
     const sessions = [firstSession];
     if (commands.length === 4) {
         // 先分上下两行，再左右分列；命令按左上、右上、左下、右下写入。
@@ -76,6 +92,7 @@ function initializeProjectPanels(firstSession, projectDir, commands) {
         if (commands.length === 3) sessions.push(right.splitHorizontallyWithDefaultProfile());
     }
 
+    for (const pane of sessions) pane.setVariable({ named: ownerVariable, to: windowId });
     const directoryCommand = `cd '${projectDir.replace(/'/g, "'\\''")}' && clear`;
     for (let i = 0; i < commands.length; i++) {
         sessions[i].write({ text: directoryCommand });

@@ -91,7 +91,7 @@ commands = ["exec -l zsh", "exec -l zsh"]
 
 配置不存在、TOML 无效或当前模式参数不合法时会在启动终端应用前报错。`--config` 指定替代配置文件。
 
-如果只希望启动器新建的窗口全屏，在 iTerm2 中创建独立的 Profile，例如 `Project Window`，将其 [Window → Style](https://iterm2.com/documentation-preferences-profiles-window.html) 设为 `Full Screen`，再在 `[iterm]` 下设置 `window_profile = "Project Window"`。手动开窗仍使用原来的默认 Profile。如果 iTerm2 启动时自行打开或恢复了窗口，启动器会按已有窗口处理。
+如果只希望启动器新建的窗口全屏，在 iTerm2 中创建独立的 Profile，例如 `Project Window`，将其 [Window → Style](https://iterm2.com/documentation-preferences-profiles-window.html) 设为 `Full Screen`，再在 `[iterm]` 下设置 `window_profile = "Project Window"`。手动开窗仍使用原来的默认 Profile。复用窗口时保留当前的全屏状态。
 
 ## 使用
 
@@ -137,13 +137,21 @@ kettu 模式不启动终端，而是跳转 Kettu 桌面端的项目会话：
 
 ## 会话与运行边界
 
-iterm 与 rex 都按 pane 的当前工作目录查找项目，不保存项目到 tab 的映射。先查每个 tab 最后获得焦点的 pane（无焦点时查第一栏）；这一轮没有命中，再查其他 pane。命中时切到对应 tab 和 pane。同一优先级命中多个 tab（即使分属不同窗口或分组）会报错，不猜也不新建。
+iterm 与 rex 都在各自的查找范围内按 pane 的当前工作目录匹配项目，不保存项目到 tab 的映射。先查每个 tab 最后获得焦点的 pane（无焦点时查第一栏）。这一轮没有命中，再查其他 pane。命中时切到对应 tab 和 pane。同一优先级命中多个 tab 时会报错，不猜也不新建。
 
-- **iTerm2** 在所有窗口中查找。未命中时，优先在已有窗口创建标签。没有窗口时才新建窗口并使用首个标签。已有窗口里的新标签和新增分屏都用默认 Profile，复用标签时保留窗口状态。
+- **iTerm2** 只托管一个普通窗口。首次调用会新建专用窗口，即使手动窗口、Hotkey Window 或旧版未标记窗口中已打开同一目录，也不会接管。后续只在托管窗口中查找项目，未命中时在该窗口新增标签。新增标签和分屏使用默认 Profile。
 - **Rex** 跨本机工作区的所有分组查找，只匹配本机终端 pane。完全未命中才在 `alaunch` 分组新建 tab；分组不存在时一并创建。已有分组（包括 `Projects`）不会被改名或迁移。Rex.app 负责启动 Server，`alaunch` 用 Rex 自己的身份记录确认当前工作区；CLI 不另开 Server。
 - **Kettu** 按项目登记匹配，不查找终端 pane；命中已注册且未归档的项目即发送 Deep Link，未注册或已归档时提示并退出，不创建或修改 Kettu 项目与会话。
 - 改 tab 名不影响复用；所有 pane 的工作目录都离开项目后，启动器就不再把该 tab 当作项目标签。关闭 tab 后，只有找不到其他匹配时才会新建。一次调用只发一次创建请求，不自动重试。
 - Rex 初建时先开交互式登录 zsh，再运行配置命令：新建 pane 不带初始输入，等 Rex.app 接管终端、尺寸生效且 zsh 接管前台后才写入命令，避免全屏程序在默认 80x24 下进入备用屏后被 resize 打乱。停止前台命令会回到 shell；退出 shell 才结束 pane。`alaunch` 不改变窗口的全屏状态。首次打开会等待 Rex.app 就绪并接管 pane（冷启动预算更宽）；新建的 tab 若置前或初始化失败会被关闭，下次运行重新创建并初始化，不会复用到半初始化状态。
+
+### iTerm2 窗口归属
+
+`alaunch` 跳过 Hotkey Window，在自己创建的每个 pane 上用 [iTerm2 用户变量](https://iterm2.com/documentation-scripting.html) `user.alaunchWindowId` 记录所属窗口的 ID。只要还有一个标记与当前窗口 ID 相符的 pane，关闭首个标签或切换焦点都不影响复用。把标签拖到其他窗口不会把托管关系带过去。
+
+关闭或移走最后一个带有效标记的 pane 后，下次调用会新建专用窗口。若同时发现多个有效托管窗口，启动器会报错并停止。同一用户的 iTerm2 启动请求通过文件锁串行执行，锁文件不保存窗口或项目信息。
+
+### 会话恢复
 
 布局、进程和 Agent 对话的恢复由终端和 Agent 负责，`alaunch` 不管理。Rex 的 Pi 恢复取决于 OSC 7577 上报与信任规则，不能以 Pi 的结果推断其他 Agent 的对话恢复。
 
