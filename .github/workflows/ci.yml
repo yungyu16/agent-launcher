@@ -22,7 +22,7 @@ jobs:
             - name: Syntax-check automation scripts
               run: |
                   node --check scripts/iterm.js
-                  node --check scripts/kettu.js
+                  node --check scripts/toast.js
                   node --check scripts/rex.js
             - name: Verify distributable
               run: npm run release

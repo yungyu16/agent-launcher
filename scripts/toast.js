@@ -1,4 +1,4 @@
-// osascript -l JavaScript。IDEA 可隐藏控制台，提示在当前屏幕显示，不激活应用或请求通知权限。
+// osascript -l JavaScript。浮窗不激活应用，也不需要通知权限。
 ObjC.import('AppKit');
 
 function run([title, message]) {

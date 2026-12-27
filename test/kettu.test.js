@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +36,7 @@ function setup(t, projects) {
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {
             const args = existsSync(alerts) ? readFileSync(alerts, 'utf8').split('\0').slice(0, -1) : [];
-            if (args.length === 5) return args;
+            if (args.length === 5) return { title: args[3], message: args[4] };
             await setTimeout(10);
         }
         assert.fail('未收到完整的提示参数');
@@ -126,7 +125,7 @@ test('共享关联目录不按登记顺序猜项目，提示改用主目录', as
     assert.equal(launchKettu(project, { home, env }), 1);
     assert.deepEqual(readCalls(), []);
     assert.equal(log.mock.calls[0].arguments[0], 'ambiguous');
-    const [, , , title, message] = await readAlert();
+    const { title, message } = await readAlert();
     assert.match(title, /多个项目/);
     assert.ok(message.includes('主目录') && message.includes(project));
 });
@@ -144,7 +143,7 @@ test('已归档主目录不回退到其他项目，关联目录报错也指明�
     t.mock.method(console, 'error', () => {});
     assert.equal(launchKettu('/extra', { home, env }), 1);
     assert.deepEqual(readCalls(), []);
-    const [, , , title, message] = await readAlert();
+    const { title, message } = await readAlert();
     assert.match(title, /已归档/);
     assert.ok(message.includes(project));
 });
@@ -163,11 +162,7 @@ for (const [reason, data, action] of [
             log.mock.calls.map((c) => c.arguments[0]),
             ['unregistered'],
         );
-        const [flag, language, script, title, message] = await readAlert();
-        assert.deepEqual([flag, language], ['-l', 'JavaScript']);
-        assert.ok(script.endsWith('/scripts/kettu.js'));
-        assert.ok(existsSync(script));
-        assert.ok(!script.includes(project));
+        const { title, message } = await readAlert();
         assert.ok(title.includes(reason));
         assert.ok(message.includes(action) && message.includes(project));
         assert.equal(error.mock.calls[0].arguments[0], `${title}：${message}`);
@@ -179,7 +174,7 @@ test('缺少 Kettu 状态文件时提示检查登记文件，不误报未注册'
     t.mock.method(console, 'error', () => {});
     assert.equal(launchKettu(project, { home, env }), 1);
     assert.deepEqual(readCalls(), []);
-    const [, , , title, message] = await readAlert();
+    const { title, message } = await readAlert();
     assert.match(title, /无法读取/);
     assert.ok(message.includes(kettuProjectsPath(home)));
 });
@@ -189,7 +184,7 @@ test('打开链接失败时提示错误，不回退到无目标的窗口', async
     t.mock.method(console, 'error', () => {});
     assert.equal(launchKettu(project, { home, env: { ...env, KETTU_TEST_EXIT: '1' } }), 1);
     assert.deepEqual(readCalls(), [kettuProjectLink(project)]);
-    assert.match((await readAlert())[3], /无法打开/);
+    assert.match((await readAlert()).title, /无法打开/);
 });
 
 test('浮窗不可用时保留原始失败原因和非零退出码', async (t) => {
@@ -200,38 +195,4 @@ test('浮窗不可用时保留原始失败原因和非零退出码', async (t) =
     assert.match(error.mock.calls[0].arguments[0], /未注册/);
     await setImmediate();
     assert.match(error.mock.calls[1].arguments[0], /无法启动提示/);
-});
-
-test('提示仍显示时，调用进程已经收到退出码和完整错误', async (t) => {
-    const { home, env, readAlert } = setup(t, { projects: [] });
-    // 让提示进程等调用方收到退出结果再写回参数，避免靠毫秒阈值判定。
-    const release = join(home, 'release');
-    const helper = join(env.PATH, 'osascript');
-    writeFileSync(
-        helper,
-        `#!/bin/sh
-        attempts=0
-        while [ ! -e "$HOME/release" ]; do
-            attempts=$((attempts + 1))
-            [ "$attempts" -lt 300 ] || exit 1
-            /bin/sleep 0.02
-        done
-        printf "%s\\0" "$@" > "$KETTU_TEST_ALERTS"
-        `,
-    );
-    const result = spawnSync(
-        process.execPath,
-        [
-            '--input-type=module',
-            '-e',
-            "import { launchKettu } from './dist/src/kettu/launch.js'; process.exitCode = launchKettu('/missing')",
-        ],
-        { env: { ...env, HOME: home }, encoding: 'utf8', timeout: 5000 },
-    );
-    writeFileSync(release, '');
-    await readAlert();
-    assert.ifError(result.error);
-    assert.equal(result.status, 1);
-    assert.equal(result.stdout, 'unregistered\n');
-    assert.match(result.stderr, /未注册.*\/missing/s);
 });

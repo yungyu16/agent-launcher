@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 const runtimeFiles = [
     'dist/src',
     'scripts/iterm.js',
-    'scripts/kettu.js',
+    'scripts/toast.js',
     'scripts/rex.js',
     'node_modules/smol-toml',
     'package.json',

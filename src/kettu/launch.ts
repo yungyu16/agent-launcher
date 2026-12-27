@@ -1,8 +1,8 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { showToast } from '../toast.ts';
 
 // TODO(KettuAI/Kettu#3527): projects.json 是内部格式，仅用于跳转前检查，不写回。
 // 本机脚本能通过官方接口解析项目后，移除这组文件读取与匹配逻辑，见 CONTRIBUTING.md。
@@ -50,18 +50,9 @@ export function kettuProjectLink(projectDir: string): string {
     return `kettu://project?path=${encodeURIComponent(projectDir)}`;
 }
 
-const toastScript = fileURLToPath(import.meta.resolve('#scripts/kettu.js'));
-
 function showFailure(title: string, message: string, env: NodeJS.ProcessEnv): number {
     console.error(`${title}：${message}`);
-    // IDEA 会等待进程和控制台管道关闭，浮窗独立显示并自行退出。
-    const toast = spawn('osascript', ['-l', 'JavaScript', toastScript, title, message], {
-        env,
-        detached: true,
-        stdio: 'ignore',
-    });
-    toast.once('error', (error) => console.error(`无法启动提示：${error.message}`));
-    toast.unref();
+    showToast(title, message, env);
     return 1;
 }
 

@@ -24,7 +24,8 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 
 - `src/bin.ts`：唯一 CLI 入口，负责 `alaunch [iterm|rex|kettu] [project]` 参数解析、运行环境与本地输入检查、退出状态；默认 iterm 和当前目录。
 - `src/iterm/launch.ts`：iTerm2 原生模式的参数适配与脚本定位。用 macOS 的 `O_EXLOCK` 串行执行窗口查找和创建，锁随文件描述符关闭释放。
-- `src/kettu/launch.ts`：只读 Kettu 本机项目登记，已注册且未归档的项目发送 `kettu://project` Deep Link，未注册或已归档时弹窗提示，不激活 Kettu；不代写 Kettu 状态。
+- `src/toast.ts`：各入口调用 `showToast(title, message)` 显示非阻塞浮窗。由调用方决定提示时机、文案、错误输出和退出码。
+- `src/kettu/launch.ts`：只读 Kettu 本机项目登记，匹配项目后发送 `kettu://project` Deep Link。失败时报告原因并调用公共浮窗。
 - `src/config.ts`：XDG 配置路径、TOML 解析与 `[iterm]` / `[rex]` 当前模式校验；kettu 模式无配置项。
 - `src/rex/launch.ts`：在本机 Rex 工作区的所有分组中按 pane 的当前目录匹配项目；匹配就复用，没有匹配才在 `alaunch` 分组一次创建整个布局。
 - `src/rex/cli.ts`：Rex CLI 调用、环境隔离、超时及 JSON 校验；所有调用禁用 Server 自动启动。
@@ -32,7 +33,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前，不负责项目或存档的查找。
 - `package.json` 的 `imports`：源码与发布产物通过同样的包内路径查找版本信息和 JXA 脚本。
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
-- `scripts/kettu.js`：用 AppKit 显示临时错误提示。独立进程通过 argv 接收文字，不激活应用，不等待用户确认。
+- `scripts/toast.js`：从 argv 接收标题与正文，用 AppKit 显示浮窗，不激活应用，约 5 秒后自动关闭。
 - `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
 - `examples/config.toml`：完整的最小用户配置，不含个人命令。
 - `test/`：配置、CLI 与发布规则测试；`test/rex.test.js` 使用 fake binary 验证 Rex 流程，不运行真实 AI；`test/kettu.test.js` 用 fake `open` 和 `osascript` 验证登记匹配、Deep Link 与分支提示，不触发真实 GUI。
@@ -45,7 +46,7 @@ CI 与发布跑在 Linux（ubuntu）上，不依赖 macOS runner：JXA 脚本用
 
 ```sh
 osacompile -l JavaScript -o /tmp/agent-launcher-iterm.scpt scripts/iterm.js
-osacompile -l JavaScript -o /tmp/agent-launcher-kettu.scpt scripts/kettu.js
+osacompile -l JavaScript -o /tmp/agent-launcher-toast.scpt scripts/toast.js
 osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 ```
 
