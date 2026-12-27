@@ -32,6 +32,7 @@ TypeScript、JavaScript、JSON 与 CI YAML 使用 `mise exec -- npm run format` 
 - `src/rex/window.ts`：调用 macOS 与 JXA 开窗、置前，不负责项目或存档的查找。
 - `package.json` 的 `imports`：源码与发布产物通过同样的包内路径查找版本信息和 JXA 脚本。
 - `scripts/iterm.js`：通过 iTerm2 自己的脚本接口识别项目 tab、初始化布局并激活目标窗口。
+- `scripts/kettu.js`：用 AppKit 显示临时错误提示。独立进程通过 argv 接收文字，不激活应用，不等待用户确认。
 - `scripts/rex.js`：通过 Rex 的脚本 session 对象和 `show` 显示目标分组；用 macOS 窗口列表区分已有与首次开窗、观察前台窗口，不操作标签或布局。
 - `examples/config.toml`：完整的最小用户配置，不含个人命令。
 - `test/`：配置、CLI 与发布规则测试；`test/rex.test.js` 使用 fake binary 验证 Rex 流程，不运行真实 AI；`test/kettu.test.js` 用 fake `open` 和 `osascript` 验证登记匹配、Deep Link 与分支提示，不触发真实 GUI。
@@ -44,6 +45,7 @@ CI 与发布跑在 Linux（ubuntu）上，不依赖 macOS runner：JXA 脚本用
 
 ```sh
 osacompile -l JavaScript -o /tmp/agent-launcher-iterm.scpt scripts/iterm.js
+osacompile -l JavaScript -o /tmp/agent-launcher-kettu.scpt scripts/kettu.js
 osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 ```
 
@@ -53,7 +55,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 ### Kettu 项目预检的替换条件
 
-[项目 Deep Link](https://github.com/KettuAI/Kettu/issues/7361) 负责导航，不负责注册，也不向调用方回报项目是否命中。直接执行 `open -a Kettu` 只会置前旧窗口，IDE 又可能隐藏 stderr。因此 `src/kettu/launch.ts` 暂时通过 `projects.json` 预检，并在失败时弹窗。不要写回内部文件，也不要另读会话列表来模拟 [Kettu 的会话选择](https://github.com/KettuAI/Kettu/blob/v0.1.90/src/shared/deep-links.ts#L355-L380)。
+[项目 Deep Link](https://github.com/KettuAI/Kettu/issues/7361) 负责导航，不负责注册，也不向调用方回报项目是否命中。`src/kettu/launch.ts` 暂时只读 `projects.json` 预检。主目录优先。多个项目共享同一关联目录时，Kettu 0.1.109 [按列表顺序取首个匹配项](https://github.com/KettuAI/Kettu/blob/v0.1.109/src/shared/deep-links.ts#L376-L389)，启动器则提示改用主目录，以免跳错项目。不要写回内部文件或另读会话列表模拟 [Kettu 的会话选择](https://github.com/KettuAI/Kettu/blob/v0.1.109/src/shared/deep-links.ts#L501-L522)。
 
 以 Kettu 0.1.90 为核对基线：插件有 [`projects.add`](https://github.com/KettuAI/Kettu/issues/6792)，但普通脚本不能直接调用；Bot 的 `register_project` 也不对 External MCP 开放。`kettu agents run` 会启动任务，不能用来代替注册。跟踪 [#3527 的本机脚本注册需求](https://github.com/KettuAI/Kettu/issues/3527#issuecomment-7935476119)，其中 `projects ensure` 是提案，不是现有命令。
 
@@ -76,7 +78,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 6. Rex 在非 `alaunch` 的测试分组里也能复用项目；不同分组的多个 tab 在同一优先级命中时报错，不创建新 tab。完全未命中时新 tab 应建在 `alaunch`，并在该分组尚不存在的测试环境验证自动创建。
 7. 从 IDEA 内置终端等实际入口测试 Rex 置前，确认键盘输入确实落在目标 pane。覆盖应用未启动、进程仍在但没有窗口、已有窗口在后台/最小化/其他 Space，以及多个原生窗口时切到正确标签；确认新开和复用都不会切换全屏；Remote Control 未开启或客户端选择不明确时给出错误。
 8. 关闭唯一匹配的项目标签后再次运行只初始化一次；创建失败不重试；新建 tab 置前或初始化失败会被关闭，下次重新创建并初始化而非复用。验证冷启动（启动器拉起 Rex.app）时命令能投递。分别验证 PATH 中的 Rex CLI 和应用内 CLI 路径。
-9. kettu 模式：已注册且未归档项目输出 `opened`，单独观察 Kettu 是否激活并聚焦最近更新的可用会话；未注册与已归档目录输出 `unregistered`、显示带路径的添加或恢复提示，关闭后退出码为 1，不激活无关窗口；`default = "kettu"` 无需配置节；Kettu 未安装或状态文件缺失时报错。
+9. kettu 模式下分别验证主目录和唯一关联目录跳到同一项目。共享关联目录输出 `ambiguous`，未注册或归档输出 `unregistered`。失败时检查退出码为 1，提示不抢焦点，CLI 不等待提示消失。`default = "kettu"` 无需配置节。Kettu 未安装或状态文件缺失时报错。
 
 涉及 Rex 恢复的改动还要实测：重启后第一次由 `alaunch` 打开已保存项目，核对工作区身份、原 tab ID、布局和初始化命令计数；错误 Server 占用本机 socket 时，确认拒绝且不新建标签。
 

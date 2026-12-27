@@ -23,6 +23,7 @@ jobs:
             - name: Syntax-check automation scripts
               run: |
                   node --check scripts/iterm.js
+                  node --check scripts/kettu.js
                   node --check scripts/rex.js
             # npm test 已构建 dist，直接打包，不重复 build。
             - name: Package verified release assets

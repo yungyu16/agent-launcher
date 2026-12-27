@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 // 发布归档的内容清单：运行必需与说明文档分开列出，避免打包时漏文件或多带内容。
-// 运行必需：CLI 编译产物、两个 JXA 脚本、唯一运行依赖 smol-toml 与版本信息。
+// 运行必需：CLI 编译产物、JXA 脚本、唯一运行依赖 smol-toml 与版本信息。
 const runtimeFiles = [
     'dist/src',
     'scripts/iterm.js',
+    'scripts/kettu.js',
     'scripts/rex.js',
     'node_modules/smol-toml',
     'package.json',
