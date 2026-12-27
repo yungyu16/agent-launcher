@@ -1,5 +1,5 @@
 // 由 osascript -l JavaScript 运行（JavaScript for Automation），不是 Node.js 脚本。
-function run([projectDir, ...commands]) {
+function run([projectDir, windowProfile, ...commands]) {
     if (commands.length < 1 || commands.length > 4) throw new Error('需要 1～4 个面板命令');
 
     const iterm = Application('com.googlecode.iterm2');
@@ -7,7 +7,7 @@ function run([projectDir, ...commands]) {
     iterm.activate();
     const windows = iterm.windows();
     const existing = findProjectTab(windows, projectDir);
-    const target = existing ?? createProjectTab(iterm, windows[0], projectDir, commands);
+    const target = existing ?? createProjectTab(iterm, windows[0], windowProfile, projectDir, commands);
     focusTab(iterm, target);
     return existing ? 'reused' : 'created';
 }
@@ -52,8 +52,11 @@ function focusedSession(tab) {
     }
 }
 
-function createProjectTab(iterm, existingWindow, projectDir, commands) {
-    const window = existingWindow ?? iterm.createWindowWithDefaultProfile();
+function createProjectTab(iterm, existingWindow, windowProfile, projectDir, commands) {
+    // 窗口样式由 iTerm2 在创建时应用。已有窗口只加标签，不改变其全屏状态。
+    const window =
+        existingWindow ??
+        (windowProfile ? iterm.createWindowWithProfile(windowProfile) : iterm.createWindowWithDefaultProfile());
     const tab = existingWindow ? window.createTabWithDefaultProfile() : window.currentTab();
     initializeProjectPanels(tab.currentSession(), projectDir, commands);
     return { window, tab };

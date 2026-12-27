@@ -66,7 +66,7 @@ osacompile -l JavaScript -o /tmp/agent-launcher-rex.scpt scripts/rex.js
 
 自动测试覆盖配置优先级和错误、命令数量、XDG 路径、发布规则，以及不依赖 GUI 的帮助和版本。Rex 使用 fake binary 验证 CLI 交互、目录匹配和初始化等流程，不能据此证明真实 Rex GUI 或 Agent 恢复正常。CI 在 Linux 上用 `node --check` 校验 JXA 语法、vm 测试跑其逻辑；这些检查不证明 GUI 焦点或真实 Agent 的长期运行正常。
 
-发布前使用隔离的测试目录和 Rex 测试分组进行交互验收；iTerm2 使用应用设置中的默认 Profile：
+发布前使用隔离的测试目录和 Rex 测试分组进行交互验收。iTerm2 分别检查默认配置和指定 `[iterm].window_profile` 的情况，确认只有新建窗口使用指定 Profile，已有窗口的显示状态保持不变。
 
 1. 原生 1～4 栏：顺序、cwd、命令执行、新建与复用。
 2. 含空格和单引号的目录、软链接目录、不同父目录下的同名项目。

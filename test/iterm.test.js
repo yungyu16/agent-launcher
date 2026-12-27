@@ -69,6 +69,10 @@ function fixture(windows = []) {
                     calls.push(['create window', ...args]);
                     return window(0, []);
                 },
+                createWindowWithProfile(name) {
+                    calls.push(['create window with profile', name]);
+                    return window(0, []);
+                },
             };
         },
         delay: (seconds) => calls.push(['delay', seconds]),
@@ -81,7 +85,7 @@ test('跨窗口精确匹配优先 pane，复用时不重复选择已聚焦 pane'
         [{ panes: ['/tmp/project'] }, { panes: [project + '/', project] }],
         [{ panes: ['/tmp/other'] }, { panes: ['/tmp/other', project], focused: 1 }],
     ]);
-    assert.equal(run([project, 'one']), 'reused');
+    assert.equal(run([project, 'Full Screen', 'one']), 'reused');
     assert.deepEqual(pathReads, ['0:0', '0:1', '1:0', '1:1/1']);
     assert.deepEqual(calls, [['activate'], ['windows'], ['select window', 1], ['select tab', '1:1'], ['activate']]);
 });
@@ -94,7 +98,7 @@ for (const [description, focusError] of [
         const { calls, pathReads, run } = fixture([
             [{ panes: [project, '/tmp/other'], focused: null, focusError }, { panes: ['/tmp/other', project] }],
         ]);
-        assert.equal(run([project, 'one']), 'reused');
+        assert.equal(run([project, '', 'one']), 'reused');
         assert.deepEqual(pathReads, ['0:0', '0:1']);
         assert.deepEqual(calls, [
             ['activate'],
@@ -112,7 +116,7 @@ test('优先 pane 未命中才查其余 pane，同一标签只选第一个命中
         [{ panes: ['/tmp/other', '/tmp/focused', project, project], focused: 1 }],
         [{ panes: ['/tmp/other', project + '/'] }],
     ]);
-    assert.equal(run([project, 'one']), 'reused');
+    assert.equal(run([project, '', 'one']), 'reused');
     assert.deepEqual(pathReads, ['0:0/1', '1:0', '0:0', '0:0/2', '1:0/1']);
     assert.deepEqual(calls, [
         ['activate'],
@@ -130,7 +134,7 @@ for (const [tier, panes] of [
 ]) {
     test(`${tier} 在不同标签同级命中时报错，不选择也不创建标签`, () => {
         const { calls, run } = fixture([[{ panes }], [{ panes }]]);
-        assert.throws(() => run([project, 'one']), { message: `项目目录匹配多个 iTerm2 标签：${project}` });
+        assert.throws(() => run([project, '', 'one']), { message: `项目目录匹配多个 iTerm2 标签：${project}` });
         assert.deepEqual(calls, [['activate'], ['windows']]);
     });
 }
@@ -139,7 +143,7 @@ test('读取焦点遇到其他自动化错误直接报错', () => {
     const focusError = Object.assign(new Error('Not authorized'), { errorNumber: -1743 });
     const { calls, run } = fixture([[{ panes: [project], focusError }]]);
     assert.throws(
-        () => run([project, 'one']),
+        () => run([project, '', 'one']),
         (error) => error === focusError,
     );
     assert.deepEqual(calls, [['activate'], ['windows']]);
@@ -147,7 +151,7 @@ test('读取焦点遇到其他自动化错误直接报错', () => {
 
 test('已有窗口无匹配项目时，在第一个窗口创建默认 Profile 标签', () => {
     const { calls, run } = fixture([[{ panes: ['/tmp/other'] }], []]);
-    assert.equal(run([project, 'one']), 'created');
+    assert.equal(run([project, 'Full Screen', 'one']), 'created');
     assert.deepEqual(calls, [
         ['activate'],
         ['windows'],
@@ -159,6 +163,19 @@ test('已有窗口无匹配项目时，在第一个窗口创建默认 Profile �
         ['select tab', '0:new'],
         ['activate'],
     ]);
+});
+
+test('指定窗口 Profile 时仅用它创建首窗，分屏仍用默认 Profile', () => {
+    const { calls, run } = fixture();
+    assert.equal(run([project, 'Full Screen', 'one', 'two']), 'created');
+    assert.deepEqual(calls.slice(2, 4), [
+        ['create window with profile', 'Full Screen'],
+        ['split vertically', '0:initial'],
+    ]);
+    assert.deepEqual(
+        calls.filter(([action]) => action === 'write').map((call) => call[2]),
+        [`cd '${project}' && clear`, 'one', `cd '${project}' && clear`, 'two'],
+    );
 });
 
 const layouts = [
@@ -186,7 +203,7 @@ for (const { splits, panels } of layouts) {
         const { calls, run } = fixture();
         const path = '/tmp/带 空格\'"$x`x`*\\;';
         const commands = panels.map((_, index) => `echo '${index}'; printf "$HOME"`);
-        assert.equal(run([path, ...commands]), 'created');
+        assert.equal(run([path, '', ...commands]), 'created');
         assert.deepEqual(calls, [
             ['activate'],
             ['windows'],
@@ -206,7 +223,7 @@ for (const { splits, panels } of layouts) {
 
 test('面板数量不合法时在激活 iTerm2 前报错', () => {
     const { calls, run } = fixture();
-    assert.throws(() => run([project]), /需要 1～4 个面板命令/);
-    assert.throws(() => run([project, ...Array(5).fill('zsh')]), /需要 1～4 个面板命令/);
+    assert.throws(() => run([project, '']), /需要 1～4 个面板命令/);
+    assert.throws(() => run([project, '', ...Array(5).fill('zsh')]), /需要 1～4 个面板命令/);
     assert.deepEqual(calls, []);
 });

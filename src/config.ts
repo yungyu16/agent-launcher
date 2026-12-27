@@ -7,6 +7,7 @@ export type Mode = 'iterm' | 'rex' | 'kettu';
 
 export interface ItermConfig {
     commands: string[];
+    windowProfile?: string;
 }
 
 export interface RexConfig {
@@ -66,7 +67,10 @@ export function validateConfig(data: Record<string, unknown>, explicitMode?: Mod
             throw new Error('[rex].client 必须是非空且无控制字符的客户端 ID 或标签');
         return { mode, config: { commands, ...(client === undefined ? {} : { client }) } };
     }
-    return { mode, config: { commands } };
+    const windowProfile = values.window_profile;
+    if (windowProfile !== undefined && !isValidText(windowProfile))
+        throw new Error('[iterm].window_profile 必须是非空且无控制字符的 Profile 名称');
+    return { mode, config: { commands, ...(windowProfile === undefined ? {} : { windowProfile }) } };
 }
 
 export function loadConfig(path: string, mode?: Mode): LaunchConfig {

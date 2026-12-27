@@ -32,6 +32,18 @@ test('iTerm 校验命令数量与类型', () => {
         assert.throws(() => validateConfig({ iterm: { commands } }, 'iterm'));
 });
 
+test('iTerm 新窗口 Profile 可省略，指定时保留名称中的空格', () => {
+    const commands = ['zsh'];
+    assert.deepEqual(validateConfig({ iterm: { commands } }).config, { commands });
+    assert.deepEqual(validateConfig({ iterm: { commands, window_profile: 'Full Screen' } }).config, {
+        commands,
+        windowProfile: 'Full Screen',
+    });
+    for (const window_profile of ['', '  ', 'bad\nname', true, 3]) {
+        assert.throws(() => validateConfig({ iterm: { commands, window_profile } }), /window_profile/);
+    }
+});
+
 test('Rex 校验命令和可选客户端', () => {
     for (let n = 1; n <= 4; n++)
         assert.deepEqual(validateConfig({ rex: { commands: Array(n).fill('exec zsh') } }, 'rex').config, {

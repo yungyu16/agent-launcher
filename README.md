@@ -35,7 +35,7 @@ brew install yungyu16/agent-launcher/agent-launcher
 
 从 IDE、快捷键或 GUI 启动时，也需为该入口提供正确的 PATH；nvm 的 Shell 函数不会自动出现在 GUI 环境中。
 
-iterm 模式另需安装 [iTerm2](https://iterm2.com/)，新建窗口或标签时使用 iTerm2 应用设置里的默认 Profile。首次调用可能需要在 macOS 设置中允许终端控制 iTerm2。
+iterm 模式另需安装 [iTerm2](https://iterm2.com/)。首次调用可能需要在 macOS 设置中允许终端控制 iTerm2。
 
 Rex 模式需要安装 Rex.app 并开启 **Remote Control**，不依赖 iTerm2；macOS 和 Node.js 24 的要求仍然适用。置前时使用 Rex.app 自己的脚本接口。首次可能需要在 macOS 的“隐私与安全性 > 自动化”里允许调用终端或 IDE 控制 Rex；不使用 System Events，不需要辅助功能权限。启动器优先从 PATH 查找 `rex`，未找到时依次尝试 `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex` 和 `~/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`。分屏创建接口已在 Rex Server/CLI 1.0.1 验证。
 
@@ -69,6 +69,7 @@ default = "iterm"
 
 [iterm]
 commands = ["exec -l zsh", "exec -l zsh"]
+# window_profile = "Project Window"
 
 [rex]
 commands = ["exec -l zsh", "exec -l zsh"]
@@ -78,16 +79,19 @@ commands = ["exec -l zsh", "exec -l zsh"]
 
 公共示例只启动普通 Shell。`exec -l zsh` 会启动登录 shell 并读取 `~/.zprofile`；如果不需要重复读取登录配置，可以去掉 `-l`。可按个人需求替换为命令、alias 或 Shell 函数；它们必须在对应 Shell 中可用。
 
-| 配置项             | 约束                                                                        |
-| ------------------ | --------------------------------------------------------------------------- |
-| `default`          | 命令行未指定模式时使用，只能是 `iterm`、`rex` 或 `kettu`；省略时为 `iterm`  |
-| `[iterm].commands` | 1～4 个非空命令，按数组顺序放置                                             |
-| `[rex].commands`   | 1～4 个非空命令，与 iterm 布局顺序一致                                      |
-| `[rex].client`     | 可选的 Mac app client ID 或标签；多个 Mac app client 同时连接时必须明确选择 |
+| 配置项                   | 约束                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `default`                | 命令行未指定模式时使用，只能是 `iterm`、`rex` 或 `kettu`。省略时为 `iterm`   |
+| `[iterm].commands`       | 1～4 个非空命令，按数组顺序放置                                              |
+| `[iterm].window_profile` | 可选的 iTerm2 Profile 名称，仅在启动器新建窗口时使用。省略时使用默认 Profile |
+| `[rex].commands`         | 1～4 个非空命令，与 iterm 布局顺序一致                                       |
+| `[rex].client`           | 可选的 Mac app client ID 或标签。多个 Mac app client 同时连接时必须明确选择  |
 
 只使用一种模式时可省略其他节；kettu 模式没有配置项，`[kettu]` 节可省略。原生模式向 Profile 启动的交互 shell 发送命令；Rex 启动交互式登录 zsh，等 App 接管并量好 pane 后再将配置命令送入。在新建的 Rex pane 中，`Ctrl+C` 中断前台命令后可继续使用原 shell；退出 shell 或用 `exec` 替换它后再退出程序，仍会关闭 pane。配置命令会作为 shell 代码执行，请只使用可信配置。
 
 配置不存在、TOML 无效或当前模式参数不合法时会在启动终端应用前报错。`--config` 指定替代配置文件。
+
+如果只希望启动器新建的窗口全屏，在 iTerm2 中创建独立的 Profile，例如 `Project Window`，将其 [Window → Style](https://iterm2.com/documentation-preferences-profiles-window.html) 设为 `Full Screen`，再在 `[iterm]` 下设置 `window_profile = "Project Window"`。手动开窗仍使用原来的默认 Profile。如果 iTerm2 启动时自行打开或恢复了窗口，启动器会按已有窗口处理。
 
 ## 使用
 
@@ -135,7 +139,7 @@ kettu 模式不启动终端，而是跳转 Kettu 桌面端的项目会话：
 
 iterm 与 rex 都按 pane 的当前工作目录查找项目，不保存项目到 tab 的映射。先查每个 tab 最后获得焦点的 pane（无焦点时查第一栏）；这一轮没有命中，再查其他 pane。命中时切到对应 tab 和 pane。同一优先级命中多个 tab（即使分属不同窗口或分组）会报错，不猜也不新建。
 
-- **iTerm2** 在已有窗口中查找。没有匹配时，在已有窗口创建标签；没有窗口时使用新窗口的第一个标签。
+- **iTerm2** 在所有窗口中查找。未命中时，优先在已有窗口创建标签。没有窗口时才新建窗口并使用首个标签。已有窗口里的新标签和新增分屏都用默认 Profile，复用标签时保留窗口状态。
 - **Rex** 跨本机工作区的所有分组查找，只匹配本机终端 pane。完全未命中才在 `alaunch` 分组新建 tab；分组不存在时一并创建。已有分组（包括 `Projects`）不会被改名或迁移。Rex.app 负责启动 Server，`alaunch` 用 Rex 自己的身份记录确认当前工作区；CLI 不另开 Server。
 - **Kettu** 按项目登记匹配，不查找终端 pane；命中已注册且未归档的项目即发送 Deep Link，未注册或已归档时提示并退出，不创建或修改 Kettu 项目与会话。
 - 改 tab 名不影响复用；所有 pane 的工作目录都离开项目后，启动器就不再把该 tab 当作项目标签。关闭 tab 后，只有找不到其他匹配时才会新建。一次调用只发一次创建请求，不自动重试。

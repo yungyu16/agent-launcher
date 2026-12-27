@@ -1,11 +1,11 @@
 # 未在命令行指定模式时使用 iterm、rex 或 kettu；省略时为 iterm。
 # default = "iterm"
 
-# iTerm2 使用应用设置中的默认 Profile。
-
 [iterm]
 # 按顺序排列；1～4 个非空命令。
 commands = ["exec -l zsh", "exec -l zsh"]
+# 仅新建窗口时使用指定的 iTerm2 Profile。省略时使用默认 Profile。
+# window_profile = "Project Window"
 
 [rex]
 # 1～4 个非空命令，布局顺序与 iterm 一致；只在新建项目 tab 时执行。
